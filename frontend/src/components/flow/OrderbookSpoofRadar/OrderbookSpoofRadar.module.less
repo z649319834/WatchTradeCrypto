@@ -1,0 +1,140 @@
+.spoof-radar-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  .radar-card {
+    padding: 14px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-weight: 600;
+  }
+
+  .vamp-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .metric-box {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+
+    .metric-name {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .metric-val {
+      margin-top: 3px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+    }
+  }
+
+  .text-long {
+    color: var(--color-long);
+  }
+
+  .text-short {
+    color: var(--color-short);
+  }
+
+  .text-gold {
+    color: var(--color-gold);
+  }
+
+  .sub-caption {
+    margin: 10px 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .wall-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 215px;
+    overflow-y: auto;
+  }
+
+  .wall-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    font-size: 12px;
+  }
+
+  .wall-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .tag-iceberg {
+    background: var(--color-whale-bg);
+    color: #d8b4fe;
+  }
+
+  .tag-real {
+    background: var(--color-long-bg);
+    color: var(--color-long);
+  }
+
+  .tag-candidate {
+    background: rgba(148, 163, 184, 0.15);
+    color: var(--text-secondary);
+  }
+
+  .tag-spoof {
+    background: var(--color-short-bg);
+    color: var(--color-short);
+  }
+
+  .algo-banner {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border-left: 3px solid var(--color-accent);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text-primary);
+  }
+
+  .algo-warn {
+    border-left-color: var(--color-short);
+    background: rgba(244, 63, 94, 0.1);
+  }
+
+  .algo-bull {
+    border-left-color: var(--color-long);
+    background: rgba(16, 185, 129, 0.1);
+  }
+
+  .algo-stats {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+}

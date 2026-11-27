@@ -1,0 +1,44 @@
+.tooltip-portal-root {
+  position: fixed;
+  left: var(--tip-x, 16px);
+  top: var(--tip-y, 16px);
+  z-index: var(--z-tooltip);
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #182336;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.58);
+  pointer-events: none;
+
+  .tip-title {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-accent);
+  }
+
+  .tip-section {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-primary);
+
+    .tag-label {
+      display: inline-block;
+      margin-right: 5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .guide-tag {
+      background: var(--color-gold-bg);
+      color: var(--color-gold);
+    }
+  }
+}

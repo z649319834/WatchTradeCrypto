@@ -1,0 +1,119 @@
+.whale-table-root {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+
+  .table-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .scope-btns {
+    display: flex;
+    gap: 6px;
+  }
+
+  .scope-btn {
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .scope-btn-active {
+    border-color: var(--color-whale);
+    background: var(--color-whale-bg);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .head-row {
+    display: grid;
+    grid-template-columns: 155px 76px 90px 105px 98px 98px 92px 1fr;
+    align-items: center;
+    padding: 8px 14px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .body-scroll {
+    max-height: 510px;
+    overflow-y: auto;
+  }
+
+  .pos-row {
+    display: grid;
+    grid-template-columns: 155px 76px 90px 105px 98px 98px 92px 1fr;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bg-hover);
+    }
+  }
+
+  .pos-row-selected {
+    background: rgba(168, 85, 247, 0.12);
+  }
+
+  .addr-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    .whale-name {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .whale-addr {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+  }
+
+  .mono-val {
+    font-family: var(--font-mono);
+  }
+
+  .dir-long {
+    color: var(--color-long);
+    font-weight: 700;
+  }
+
+  .dir-short {
+    color: var(--color-short);
+    font-weight: 700;
+  }
+
+  .action-chip {
+    display: inline-block;
+    width: fit-content;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    font-size: 11px;
+  }
+
+  .empty-state {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+}

@@ -1,0 +1,72 @@
+.position-profile-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+
+  .profile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .axis-caption {
+    display: grid;
+    grid-template-columns: 1fr 92px 1fr;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 11px;
+    font-weight: 600;
+
+    .cap-short {
+      text-align: right;
+      color: var(--color-short);
+    }
+
+    .cap-mid {
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    .cap-long {
+      text-align: left;
+      color: var(--color-long);
+    }
+  }
+
+  .levels-scroll {
+    max-height: 495px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .hover-inspector {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    font-size: 12px;
+    line-height: 1.5;
+
+    .insp-head {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .net-long {
+      color: var(--color-long);
+    }
+
+    .net-short {
+      color: var(--color-short);
+    }
+  }
+}

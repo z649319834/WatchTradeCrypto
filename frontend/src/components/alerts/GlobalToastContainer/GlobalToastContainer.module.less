@@ -1,0 +1,107 @@
+.toast-stack-root {
+  position: fixed;
+  top: 68px;
+  right: 16px;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+
+  .toast-card {
+    pointer-events: auto;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: rgba(22, 31, 48, 0.96);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+
+    &:hover {
+      transform: translateX(-3px);
+    }
+  }
+
+  .accent-whale {
+    border-left: 4px solid var(--color-whale);
+  }
+
+  .accent-long {
+    border-left: 4px solid var(--color-long);
+  }
+
+  .accent-short {
+    border-left: 4px solid var(--color-short);
+  }
+
+  .accent-gold {
+    border-left: 4px solid var(--color-gold);
+  }
+
+  .toast-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+
+    .toast-title {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    .head-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+  }
+
+  .merge-badge {
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--color-gold-bg);
+    color: var(--color-gold);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .close-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 5px;
+    border-radius: 4px;
+
+    &:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.08);
+    }
+  }
+
+  .toast-body {
+    font-size: 12px;
+    color: var(--text-secondary);
+    word-break: break-word;
+  }
+
+  .toast-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+
+    .jump-hint {
+      color: var(--color-accent);
+    }
+  }
+}

@@ -1,0 +1,36 @@
+.info-tooltip-root {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+
+  .label-text {
+    color: inherit;
+  }
+
+  .trigger-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: help;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--color-accent);
+      border-color: var(--color-accent);
+      background: var(--color-accent-bg);
+      transform: scale(1.08);
+      outline: none;
+    }
+  }
+}

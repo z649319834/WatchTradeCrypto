@@ -1,0 +1,59 @@
+.trade-flow-page-root {
+  padding: 16px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  .stat-card {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+
+    .stat-title {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .stat-main {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .stat-sub {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+  }
+
+  .val-long {
+    color: var(--color-long);
+  }
+
+  .val-short {
+    color: var(--color-short);
+  }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 64fr) minmax(300px, 36fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  @media (max-width: 1100px) {
+    .main-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+}

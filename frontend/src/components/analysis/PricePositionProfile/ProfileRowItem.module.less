@@ -1,0 +1,77 @@
+.profile-row-root {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr;
+  align-items: center;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--bg-hover);
+  }
+
+  &.va-row {
+    background: rgba(56, 189, 248, 0.045);
+  }
+
+  &.poc-row {
+    background: rgba(56, 189, 248, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+  }
+
+  &.current-price-row {
+    box-shadow: inset 0 0 0 1px var(--color-gold);
+    background: rgba(245, 158, 11, 0.14);
+  }
+
+  .short-side {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    height: 16px;
+  }
+
+  .short-bar {
+    height: 14px;
+    width: var(--short-w, 0%);
+    min-width: 2px;
+    border-radius: 3px 0 0 3px;
+    background: linear-gradient(90deg, rgba(244, 63, 94, 0.42), rgba(244, 63, 94, 0.88));
+  }
+
+  .price-axis {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-primary);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .long-side {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    height: 16px;
+  }
+
+  .long-bar {
+    height: 14px;
+    width: var(--long-w, 0%);
+    min-width: 2px;
+    border-radius: 0 3px 3px 0;
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.88), rgba(16, 185, 129, 0.42));
+  }
+
+  .amt-text {
+    font-size: 10px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+}

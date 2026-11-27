@@ -1,0 +1,86 @@
+/* 全局金融深色主题 Design Tokens 与基础重置 */
+:root {
+  --bg-app: #0b0f17;
+  --bg-panel: #111826;
+  --bg-card: #161f30;
+  --bg-elevated: #1e2a40;
+  --bg-hover: #24334d;
+
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --color-long: #10b981;
+  --color-long-bg: rgba(16, 185, 129, 0.14);
+  --color-long-border: rgba(16, 185, 129, 0.42);
+
+  --color-short: #f43f5e;
+  --color-short-bg: rgba(244, 63, 94, 0.14);
+  --color-short-border: rgba(244, 63, 94, 0.42);
+
+  --color-whale: #a855f7;
+  --color-whale-bg: rgba(168, 85, 247, 0.15);
+  --color-whale-border: rgba(168, 85, 247, 0.45);
+
+  --color-gold: #f59e0b;
+  --color-gold-bg: rgba(245, 158, 11, 0.15);
+  --color-accent: #38bdf8;
+  --color-accent-bg: rgba(56, 189, 248, 0.14);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --z-header: 100;
+  --z-popover: 300;
+  --z-toast: 500;
+  --z-tooltip: 800;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100vh;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 3px;
+}

@@ -1,0 +1,90 @@
+.charts-panel-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px;
+
+  .chart-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+
+  .dot-vah {
+    color: var(--color-short);
+    font-weight: 600;
+  }
+
+  .dot-poc {
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+
+  .dot-val {
+    color: var(--color-long);
+    font-weight: 600;
+  }
+
+  .kline-canvas {
+    width: 100%;
+    height: 360px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .sub-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cvd-legend {
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+
+    .spot-tag {
+      color: #38bdf8;
+      font-weight: 600;
+    }
+
+    .perp-tag {
+      color: #f59e0b;
+      font-weight: 600;
+    }
+  }
+
+  .cvd-canvas {
+    width: 100%;
+    height: 145px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .diag-banner {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+}
