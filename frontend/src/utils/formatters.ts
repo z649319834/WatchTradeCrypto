@@ -1,6 +1,9 @@
 /**
- * 数值、价格、金额与时间戳统一格式化工具函数
+ * 数值、价格、金额与【北京时间 UTC+8】时间戳统一格式化工具函数
+ * 所有时间转换均强制锚定东八区 (+08:00)，不受浏览器代理或系统时区偏移影响
  */
+
+const BEIJING_OFFSET_MS = 8 * 3600 * 1000;
 
 /** 格式化美元大额数值（如 $2.45M / $185.2K / $8,420） */
 export function formatUsdCompact(value: number, showPlus = false): string {
@@ -33,26 +36,26 @@ export function formatCryptoPrice(price: number): string {
   return price.toFixed(6);
 }
 
-/** 格式化时分秒（含毫秒可选） */
+/** 强制按北京时间 (UTC+8) 格式化时分秒（含毫秒可选） */
 export function formatTimeHms(tsMs: number, withMs = false): string {
   if (!tsMs) return '--:--:--';
-  const date = new Date(tsMs);
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  const ss = String(date.getSeconds()).padStart(2, '0');
+  const bjDate = new Date(tsMs + BEIJING_OFFSET_MS);
+  const hh = String(bjDate.getUTCHours()).padStart(2, '0');
+  const mm = String(bjDate.getUTCMinutes()).padStart(2, '0');
+  const ss = String(bjDate.getUTCSeconds()).padStart(2, '0');
   if (!withMs) return `${hh}:${mm}:${ss}`;
-  const ms = String(date.getMilliseconds()).padStart(3, '0').slice(0, 2);
+  const ms = String(bjDate.getUTCMilliseconds()).padStart(3, '0').slice(0, 2);
   return `${hh}:${mm}:${ss}.${ms}`;
 }
 
-/** 格式化月日时分 */
+/** 强制按北京时间 (UTC+8) 格式化月日时分 */
 export function formatDateShort(tsMs: number): string {
   if (!tsMs) return '--';
-  const date = new Date(tsMs);
-  const mo = String(date.getMonth() + 1).padStart(2, '0');
-  const da = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
+  const bjDate = new Date(tsMs + BEIJING_OFFSET_MS);
+  const mo = String(bjDate.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(bjDate.getUTCDate()).padStart(2, '0');
+  const hh = String(bjDate.getUTCHours()).padStart(2, '0');
+  const mm = String(bjDate.getUTCMinutes()).padStart(2, '0');
   return `${mo}-${da} ${hh}:${mm}`;
 }
 

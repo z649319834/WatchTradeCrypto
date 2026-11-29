@@ -1,8 +1,8 @@
 /**
  * 实名巨鲸与高胜率聪明钱当前合约持仓排行榜
- * 支持点击单个巨鲸行过滤右侧调仓时间轴，清晰展示开仓均价、强平价与浮盈亏。
+ * 支持一键复制钱包地址、点击行联动右侧异动时间轴过滤。
  */
-import React from 'react';
+import React, { useState } from 'react';
 import type { WhalePositionItem } from '../../../types/market';
 import {
   formatCryptoPrice,
@@ -31,12 +31,23 @@ export const WhalePositionsTable: React.FC<WhalePositionsTableProps> = React.mem
     selectedAddress,
     onSelectAddress,
   }) => {
+    const [copiedKey, setCopiedKey] = useState<string>('');
+
+    const handleCopyAddr = (e: React.MouseEvent, addr: string, key: string) => {
+      e.stopPropagation();
+      navigator.clipboard?.writeText(addr).catch(() => { });
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? '' : curr));
+      }, 1500);
+    };
+
     return (
       <div className={Styles['whale-table-root']}>
         <div className={Styles['table-toolbar']}>
           <InfoTooltip
             termKey="ONCHAIN_WHALE_TRACKER"
-            label={<strong>链上实名巨鲸 &amp; 聪明钱持仓榜单</strong>}
+            label={<strong>Hyperliquid 实名巨鲸实盘持仓榜</strong>}
           />
           <div className={Styles['scope-btns']}>
             <button
@@ -51,20 +62,20 @@ export const WhalePositionsTable: React.FC<WhalePositionsTableProps> = React.mem
               className={`${Styles['scope-btn']} ${onlyCurrentSymbol ? Styles['scope-btn-active'] : ''}`}
               onClick={() => onScopeToggle(true)}
             >
-              仅看 {activeSymbol}
+              仅看 {activeSymbol.replace('USDT', '')}
             </button>
           </div>
         </div>
 
         <div className={Styles['head-row']}>
-          <span>巨鲸地址 / 历史胜率</span>
+          <span>巨鲸席位 / 胜率</span>
           <span>币种</span>
-          <span>方向 / 杠杆</span>
-          <span>持仓名义价值</span>
+          <span>方向/杠杆</span>
+          <span>仓位价值</span>
           <span>开仓均价</span>
-          <span>强平爆仓价</span>
+          <span>强平价</span>
           <span>未实现盈亏</span>
-          <span>最新动向</span>
+          <span>状态</span>
         </div>
 
         <div className={Styles['body-scroll']}>
@@ -72,33 +83,44 @@ export const WhalePositionsTable: React.FC<WhalePositionsTableProps> = React.mem
             <div className={Styles['empty-state']}>当前过滤范围内暂无巨鲸活跃持仓</div>
           ) : (
             positions.map((pos) => {
+              const rowKey = `${pos.address}_${pos.symbol}`;
               const isSelected = selectedAddress === pos.address;
               const isLong = pos.side === 'LONG';
               return (
                 <div
-                  key={`${pos.address}_${pos.symbol}`}
+                  key={rowKey}
                   className={`${Styles['pos-row']} ${isSelected ? Styles['pos-row-selected'] : ''}`}
+                  title="点击筛选该巨鲸调仓异动记录"
                   onClick={() => onSelectAddress(isSelected ? null : pos.address)}
                 >
                   <div className={Styles['addr-cell']}>
                     <span className={Styles['whale-name']}>
-                      {pos.label} ({Math.round(pos.win_rate * 100)}%)
+                      {pos.label} · {Math.round(pos.win_rate * 100)}%
                     </span>
-                    <span className={Styles['whale-addr']}>{shortenAddress(pos.address)}</span>
+                    <div className={Styles['addr-line']}>
+                      <span className={Styles['whale-addr']}>{shortenAddress(pos.address)}</span>
+                      <button
+                        type="button"
+                        className={Styles['copy-btn']}
+                        title="复制完整链上地址"
+                        onClick={(e) => handleCopyAddr(e, pos.address, rowKey)}
+                      >
+                        {copiedKey === rowKey ? '✓' : '📋'}
+                      </button>
+                    </div>
                   </div>
-                  <span className={Styles['mono-val']}>{pos.symbol.replace('USDT', '')}</span>
+                  <strong className={Styles['mono-val']}>{pos.symbol.replace('USDT', '')}</strong>
                   <span className={isLong ? Styles['dir-long'] : Styles['dir-short']}>
-                    {isLong ? '🟢 做多' : '🔴 做空'} {pos.leverage}x
+                    {isLong ? '多' : '空'} {pos.leverage}x
                   </span>
                   <strong className={Styles['mono-val']}>{formatUsdCompact(pos.position_usd)}</strong>
                   <span className={Styles['mono-val']}>${formatCryptoPrice(pos.entry_price)}</span>
                   <span className={Styles['mono-val']}>
-                    {pos.liquidation_price ? `$${formatCryptoPrice(pos.liquidation_price)}` : '全仓充裕'}
+                    {pos.liquidation_price ? `$${formatCryptoPrice(pos.liquidation_price)}` : '全仓'}
                   </span>
                   <span
-                    className={`${Styles['mono-val']} ${
-                      pos.unrealized_pnl >= 0 ? Styles['dir-long'] : Styles['dir-short']
-                    }`}
+                    className={`${Styles['mono-val']} ${pos.unrealized_pnl >= 0 ? Styles['dir-long'] : Styles['dir-short']
+                      }`}
                   >
                     {formatUsdCompact(pos.unrealized_pnl, true)}
                   </span>

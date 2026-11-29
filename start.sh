@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# WatchTradeCrypto 本地前后端一键启动与管理脚本
+# WatchTradeCrypto 本地前后端一键启动与异常自愈守护管理脚本
 # 用法:
-#   ./start.sh            # 前台一键启动后端与前端 (按 Ctrl+C 同时优雅退出)
-#   ./start.sh --open     # 前台一键启动并自动在浏览器打开看盘页面
-#   ./start.sh --daemon   # 后台常驻守护模式启动 (日志写入 logs/ 目录)
-#   ./start.sh --status   # 查看后台常驻服务运行状态
-#   ./start.sh --stop     # 一键停止前后端服务
+#   ./start.sh            # 前台启动全栈服务 + 异常崩溃自动重启守护 (按 Ctrl+C 同时优雅退出)
+#   ./start.sh --open     # 前台启动并自动在浏览器打开看盘页面
+#   ./start.sh --daemon   # 后台常驻守护模式启动 (带崩溃秒级自启与假死看门狗，日志写入 logs/)
+#   ./start.sh --status   # 查看服务运行状态与异常自愈重启统计
+#   ./start.sh --stop     # 一键安全停止守护器与前后端服务
 # ==============================================================================
 
 set -euo pipefail
@@ -16,16 +16,14 @@ cd "$PROJECT_DIR"
 
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
-VENV_DIR="$PROJECT_DIR/.venv"
 LOG_DIR="$PROJECT_DIR/logs"
+SUPERVISOR_PID_FILE="$LOG_DIR/supervisor.pid"
 BACKEND_PID_FILE="$LOG_DIR/backend.pid"
 FRONTEND_PID_FILE="$LOG_DIR/frontend.pid"
+STATE_FILE="$LOG_DIR/supervisor-state.json"
 
 mkdir -p "$LOG_DIR" "$PROJECT_DIR/data"
 
-# ------------------------------------------------------------------------------
-# 1. 自动探测补全 macOS / Linux 常见 Node (nvm/fnm/volta/brew) 与 Python3 路径
-# ------------------------------------------------------------------------------
 setup_runtime_paths() {
   export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.fnm/current/bin:$PATH"
   if ! command -v node >/dev/null 2>&1 && [ -d "$HOME/.nvm/versions/node" ]; then
@@ -37,21 +35,10 @@ setup_runtime_paths() {
   fi
 }
 
-log_info() {
-  printf "\033[1;36m[WatchTradeCrypto]\033[0m %s\n" "$*"
-}
-
-log_ok() {
-  printf "\033[1;32m[WatchTradeCrypto]\033[0m %s\n" "$*"
-}
-
-log_warn() {
-  printf "\033[1;33m[WatchTradeCrypto]\033[0m %s\n" "$*"
-}
-
-log_err() {
-  printf "\033[1;31m[WatchTradeCrypto]\033[0m %s\n" "$*" >&2
-}
+log_info() { printf "\033[1;36m[WatchTradeCrypto]\033[0m %s\n" "$*"; }
+log_ok()   { printf "\033[1;32m[WatchTradeCrypto]\033[0m %s\n" "$*"; }
+log_warn() { printf "\033[1;33m[WatchTradeCrypto]\033[0m %s\n" "$*"; }
+log_err()  { printf "\033[1;31m[WatchTradeCrypto]\033[0m %s\n" "$*" >&2; }
 
 calc_file_hash() {
   if command -v shasum >/dev/null 2>&1; then
@@ -63,9 +50,6 @@ calc_file_hash() {
   fi
 }
 
-# ------------------------------------------------------------------------------
-# 2. 进程检查与优雅停止函数
-# ------------------------------------------------------------------------------
 stop_pid_file() {
   local pid_file="$1"
   local name="$2"
@@ -75,7 +59,7 @@ stop_pid_file() {
     if [ -n "$pid" ] && kill -0 "$pid" >/dev/null 2>&1; then
       log_info "正在停止 ${name} (PID: ${pid})..."
       kill "$pid" >/dev/null 2>&1 || true
-      for _ in {1..15}; do
+      for _ in {1..25}; do
         if ! kill -0 "$pid" >/dev/null 2>&1; then
           break
         fi
@@ -90,22 +74,46 @@ stop_pid_file() {
 }
 
 stop_all_services() {
+  # 优先通知外层守护监管器停机（锁定 shuttingDown 防止停止过程中误触发自动重启）
+  stop_pid_file "$SUPERVISOR_PID_FILE" "异常自愈守护监管器"
   stop_pid_file "$FRONTEND_PID_FILE" "React 前端服务"
-  stop_pid_file "$BACKEND_PID_FILE" "Python 常驻采集后端"
-  log_ok "前后端服务均已停止。"
+  stop_pid_file "$BACKEND_PID_FILE" "Node.js 常驻采集后端"
+  log_ok "守护监管器与前后端服务均已安全停止。"
 }
 
 show_status() {
+  setup_runtime_paths
+  local s_status="未运行"
   local b_status="未运行"
   local f_status="未运行"
+
+  if [ -f "$SUPERVISOR_PID_FILE" ] && kill -0 "$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || echo 0)" >/dev/null 2>&1; then
+    s_status="守护中 (PID: $(cat "$SUPERVISOR_PID_FILE"))"
+  fi
   if [ -f "$BACKEND_PID_FILE" ] && kill -0 "$(cat "$BACKEND_PID_FILE" 2>/dev/null || echo 0)" >/dev/null 2>&1; then
     b_status="运行中 (PID: $(cat "$BACKEND_PID_FILE"), http://127.0.0.1:${BACKEND_PORT})"
   fi
   if [ -f "$FRONTEND_PID_FILE" ] && kill -0 "$(cat "$FRONTEND_PID_FILE" 2>/dev/null || echo 0)" >/dev/null 2>&1; then
     f_status="运行中 (PID: $(cat "$FRONTEND_PID_FILE"), http://localhost:${FRONTEND_PORT})"
   fi
-  log_info "后端常驻服务: ${b_status}"
-  log_info "前端交互终端: ${f_status}"
+
+  log_info "异常自愈守护器: ${s_status}"
+  log_info "Node.js 后端服务: ${b_status}"
+  log_info "React 前端终端:   ${f_status}"
+
+  if [ -f "$STATE_FILE" ] && command -v node >/dev/null 2>&1; then
+    node -e "
+      const fs = require('fs');
+      try {
+        const st = JSON.parse(fs.readFileSync('$STATE_FILE', 'utf8'));
+        const bRes = st.backend?.restarts ?? 0;
+        const fRes = st.frontend?.restarts ?? 0;
+        const bWhy = st.backend?.last_exit_reason ? ' (最近原因: ' + st.backend.last_exit_reason + ')' : '';
+        const fWhy = st.frontend?.last_exit_reason ? ' (最近原因: ' + st.frontend.last_exit_reason + ')' : '';
+        console.log('\x1b[1;36m[WatchTradeCrypto]\x1b[0m 自愈重启统计:   后端累计自启 ' + bRes + ' 次' + bWhy + ' | 前端累计自启 ' + fRes + ' 次' + fWhy);
+      } catch {}
+    " || true
+  fi
 }
 
 check_port_free() {
@@ -115,59 +123,36 @@ check_port_free() {
     local existing_pid
     existing_pid="$(lsof -ti tcp:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)"
     if [ -n "$existing_pid" ]; then
-      log_err "端口 ${port} (${service_name}) 已被进程 PID=${existing_pid} 占用！请先执行 ./start.sh --stop 或释放该端口。"
+      log_err "端口 ${port} (${service_name}) 已被外部进程 PID=${existing_pid} 占用！请先执行 ./start.sh --stop 或释放该端口。"
       exit 1
     fi
   fi
 }
 
-# ------------------------------------------------------------------------------
-# 3. 按需准备 Python 虚拟环境与前端 npm 依赖（已就绪则秒跳过）
-# ------------------------------------------------------------------------------
+ensure_npm_dir() {
+  local dir_path="$1"
+  local label="$2"
+  local pkg_hash
+  pkg_hash="$(calc_file_hash "$dir_path/package.json")"
+  local saved_hash=""
+  if [ -f "$dir_path/node_modules/.pkg.sha256" ]; then
+    saved_hash="$(cat "$dir_path/node_modules/.pkg.sha256" 2>/dev/null || true)"
+  fi
+  if [ ! -d "$dir_path/node_modules" ] || [ "$pkg_hash" != "$saved_hash" ]; then
+    log_info "正在安装/同步 ${label} 依赖 (npm install)..."
+    (cd "$dir_path" && npm install --no-audit --no-fund)
+    echo "$pkg_hash" >"$dir_path/node_modules/.pkg.sha256"
+  fi
+}
+
 prepare_dependencies() {
   setup_runtime_paths
-
-  if ! command -v python3 >/dev/null 2>&1; then
-    log_err "未找到 python3，请先安装 Python 3.9+。"
-    exit 1
-  fi
   if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-    log_err "未找到 node 或 npm，请先安装 Node.js 18+。"
+    log_err "未找到 node 或 npm，请先安装 Node.js 20+。"
     exit 1
   fi
-
-  # 准备 Python 隔离虚拟环境 (.venv)
-  if [ ! -x "$VENV_DIR/bin/python" ]; then
-    log_info "首次运行，正在创建本地 Python 虚拟环境 (.venv)..."
-    python3 -m venv "$VENV_DIR"
-  fi
-
-  local req_hash
-  req_hash="$(calc_file_hash "$PROJECT_DIR/requirements.txt")"
-  local saved_req_hash=""
-  if [ -f "$VENV_DIR/.req.sha256" ]; then
-    saved_req_hash="$(cat "$VENV_DIR/.req.sha256" 2>/dev/null || true)"
-  fi
-
-  if [ "$req_hash" != "$saved_req_hash" ]; then
-    log_info "正在安装/同步 Python 后端依赖..."
-    "$VENV_DIR/bin/pip" install --disable-pip-version-check -q -r "$PROJECT_DIR/requirements.txt"
-    echo "$req_hash" >"$VENV_DIR/.req.sha256"
-  fi
-
-  # 准备前端依赖 (frontend/node_modules)
-  local pkg_hash
-  pkg_hash="$(calc_file_hash "$PROJECT_DIR/frontend/package.json")"
-  local saved_pkg_hash=""
-  if [ -f "$PROJECT_DIR/frontend/node_modules/.pkg.sha256" ]; then
-    saved_pkg_hash="$(cat "$PROJECT_DIR/frontend/node_modules/.pkg.sha256" 2>/dev/null || true)"
-  fi
-
-  if [ ! -d "$PROJECT_DIR/frontend/node_modules" ] || [ "$pkg_hash" != "$saved_pkg_hash" ]; then
-    log_info "正在安装/同步 React 前端依赖 (npm install)..."
-    (cd "$PROJECT_DIR/frontend" && npm install --no-audit --no-fund)
-    echo "$pkg_hash" >"$PROJECT_DIR/frontend/node_modules/.pkg.sha256"
-  fi
+  ensure_npm_dir "$PROJECT_DIR/backend" "Node.js 后端"
+  ensure_npm_dir "$PROJECT_DIR/frontend" "React 前端"
 }
 
 wait_for_url() {
@@ -181,14 +166,11 @@ wait_for_url() {
     if curl -fsS "$url" >/dev/null 2>&1; then
       return 0
     fi
-    sleep 0.5
+    sleep 0.4
   done
   return 1
 }
 
-# ------------------------------------------------------------------------------
-# 4. 参数解析与启动调度
-# ------------------------------------------------------------------------------
 MODE="FOREGROUND"
 AUTO_OPEN="false"
 
@@ -218,89 +200,43 @@ for arg in "$@"; do
   esac
 done
 
-# 若上次存在残留 PID 先清理失效记录，再检测端口
+stop_pid_file "$SUPERVISOR_PID_FILE" "旧守护监管器"
 stop_pid_file "$FRONTEND_PID_FILE" "旧前端记录"
 stop_pid_file "$BACKEND_PID_FILE" "旧后端记录"
-check_port_free "$BACKEND_PORT" "Python 后端"
+check_port_free "$BACKEND_PORT" "Node.js 后端"
 check_port_free "$FRONTEND_PORT" "React 前端"
 
 prepare_dependencies
 
 if [ "$MODE" = "DAEMON" ]; then
-  log_info "正在以【后台常驻守护模式】启动服务..."
-  nohup "$VENV_DIR/bin/python" -m uvicorn backend.main:app --host 0.0.0.0 --port "$BACKEND_PORT" \
-    >"$LOG_DIR/backend.log" 2>&1 &
-  echo $! >"$BACKEND_PID_FILE"
+  log_info "正在以【后台常驻 + 异常自愈守护模式】启动全栈 Node.js 服务..."
+  BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" \
+    nohup node "$PROJECT_DIR/scripts/supervisor.mjs" --mode=daemon \
+    < /dev/null >>"$LOG_DIR/supervisor.log" 2>&1 &
 
-  nohup bash -c "cd '$PROJECT_DIR/frontend' && exec npm run dev -- --host 0.0.0.0 --port '$FRONTEND_PORT'" \
-    >"$LOG_DIR/frontend.log" 2>&1 &
-  echo $! >"$FRONTEND_PID_FILE"
-
-  wait_for_url "http://127.0.0.1:${BACKEND_PORT}/api/system/status" 30 || true
-  log_ok "常驻后台启动完成！"
+  wait_for_url "http://127.0.0.1:${BACKEND_PORT}/api/system/status" 35 || true
+  log_ok "常驻自愈守护启动完成！（后端崩溃秒级自启 + 15s 假死心跳巡检已激活）"
   log_ok "👉 前端看盘页面: http://localhost:${FRONTEND_PORT}"
-  log_ok "👉 后端接口文档: http://127.0.0.1:${BACKEND_PORT}/docs"
-  log_info "日志文件位于 logs/backend.log 与 logs/frontend.log，停止服务请执行: ./start.sh --stop"
+  log_ok "👉 后端健康状态: http://127.0.0.1:${BACKEND_PORT}/api/system/status"
+  log_info "日志文件位于 logs/supervisor.log、logs/backend.log、logs/frontend.log"
+  log_info "查看自启统计请执行: ./start.sh --status | 停止服务请执行: ./start.sh --stop"
   if [ "$AUTO_OPEN" = "true" ] && command -v open >/dev/null 2>&1; then
     open "http://localhost:${FRONTEND_PORT}"
   fi
   exit 0
 fi
 
-# 前台联动模式：捕获 Ctrl+C / 退出信号自动清理前后端子进程，严防孤儿进程残留
-BACKEND_PID=""
-FRONTEND_PID=""
-CLEANED_UP="false"
-
-cleanup_foreground() {
-  if [ "$CLEANED_UP" = "true" ]; then
-    return
-  fi
-  CLEANED_UP="true"
-  echo ""
-  log_info "收到退出信号，正在优雅关闭前端与常驻采集后端..."
-  if [ -n "$FRONTEND_PID" ] && kill -0 "$FRONTEND_PID" >/dev/null 2>&1; then
-    kill "$FRONTEND_PID" >/dev/null 2>&1 || true
-  fi
-  if [ -n "$BACKEND_PID" ] && kill -0 "$BACKEND_PID" >/dev/null 2>&1; then
-    kill "$BACKEND_PID" >/dev/null 2>&1 || true
-  fi
-  rm -f "$FRONTEND_PID_FILE" "$BACKEND_PID_FILE"
-  wait >/dev/null 2>&1 || true
-  log_ok "所有服务已安全退出。"
-}
-
-trap cleanup_foreground INT TERM EXIT
-
-log_info "1/2 正在启动 Python 多市场常驻采集与 7 天滚动存储后端 (端口 ${BACKEND_PORT})..."
-"$VENV_DIR/bin/python" -m uvicorn backend.main:app --host 0.0.0.0 --port "$BACKEND_PORT" &
-BACKEND_PID=$!
-echo "$BACKEND_PID" >"$BACKEND_PID_FILE"
-
-if wait_for_url "http://127.0.0.1:${BACKEND_PORT}/api/system/status" 35; then
-  log_ok "后端常驻引擎已就绪！"
-else
-  log_warn "后端仍在初始化近 7 天历史数据，继续拉起前端..."
-fi
-
-log_info "2/2 正在启动 React + Vite 看盘前端终端 (端口 ${FRONTEND_PORT})..."
-(cd "$PROJECT_DIR/frontend" && exec npm run dev -- --host 0.0.0.0 --port "$FRONTEND_PORT") &
-FRONTEND_PID=$!
-echo "$FRONTEND_PID" >"$FRONTEND_PID_FILE"
-
-sleep 1.2
 echo "------------------------------------------------------------------------"
-log_ok "🚀 全栈服务已一键启动！"
+log_ok "🚀 正在启动全栈服务与异常崩溃自动重启守护器..."
 log_ok "📊 前端看盘终端: http://localhost:${FRONTEND_PORT}"
 log_ok "🔌 后端 API 网关: http://127.0.0.1:${BACKEND_PORT}/api/system/status"
-log_info "按 Ctrl + C 可同时安全停止前后端服务（如需后台常驻请用 ./start.sh --daemon）"
+log_info "子服务若遇致命错误或假死将自动在 1s~15s 内重启自愈；按 Ctrl + C 可同时安全停止所有服务"
 echo "------------------------------------------------------------------------"
 
-if [ "$AUTO_OPEN" = "true" ] && command -v open >/dev/null 2>&1; then
-  open "http://localhost:${FRONTEND_PORT}"
+EXTRA_ARGS=()
+if [ "$AUTO_OPEN" = "true" ]; then
+  EXTRA_ARGS+=("--open")
 fi
 
-# 监听任一子进程意外退出
-while kill -0 "$BACKEND_PID" >/dev/null 2>&1 && kill -0 "$FRONTEND_PID" >/dev/null 2>&1; do
-  sleep 1
-done
+BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" \
+  exec node "$PROJECT_DIR/scripts/supervisor.mjs" --mode=foreground "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"

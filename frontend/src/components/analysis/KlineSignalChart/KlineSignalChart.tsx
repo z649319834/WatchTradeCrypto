@@ -32,6 +32,19 @@ interface KlineSignalChartProps {
   signals: TradingSignalItem[];
 }
 
+/** TradingView Lightweight Charts 默认按 UTC+0 渲染秒级时间戳，偏移 +8 小时严格对齐北京时间 (UTC+8) 刻度与日界线 */
+const BEIJING_OFFSET_SEC = 8 * 3600;
+
+function formatBeijingChartTime(bjShiftedSec: number): string {
+  const d = new Date(bjShiftedSec * 1000);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(d.getUTCDate()).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${mo}-${da} ${hh}:${mm} (北京时间)`;
+}
+
 export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
   ({
     symbol,
@@ -64,6 +77,10 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           background: { type: ColorType.Solid, color: '#111826' },
           textColor: '#94a3b8',
         },
+        localization: {
+          locale: 'zh-CN',
+          timeFormatter: formatBeijingChartTime,
+        },
         grid: {
           vertLines: { color: 'rgba(148, 163, 184, 0.07)' },
           horzLines: { color: 'rgba(148, 163, 184, 0.07)' },
@@ -76,18 +93,22 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       });
 
       const candleSeries = mainChart.addCandlestickSeries({
-        upColor: '#10b981',
-        downColor: '#f43f5e',
-        borderUpColor: '#10b981',
-        borderDownColor: '#f43f5e',
-        wickUpColor: '#10b981',
-        wickDownColor: '#f43f5e',
+        upColor: '#f43f5e',
+        downColor: '#10b981',
+        borderUpColor: '#f43f5e',
+        borderDownColor: '#10b981',
+        wickUpColor: '#f43f5e',
+        wickDownColor: '#10b981',
       });
 
       const subChart = createChart(subContainerRef.current, {
         layout: {
           background: { type: ColorType.Solid, color: '#111826' },
           textColor: '#94a3b8',
+        },
+        localization: {
+          locale: 'zh-CN',
+          timeFormatter: formatBeijingChartTime,
         },
         grid: {
           vertLines: { color: 'rgba(148, 163, 184, 0.06)' },
@@ -158,7 +179,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
 
       if (klines.length > 0) {
         const formatted = klines.map((k) => ({
-          time: k.time as Time,
+          time: (k.time + BEIJING_OFFSET_SEC) as Time,
           open: k.open,
           high: k.high,
           low: k.low,
@@ -176,7 +197,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           priceLinesRef.current.push(
             candleSeries.createPriceLine({
               price: vahPrice,
-              color: '#f43f5e',
+              color: '#10b981',
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: true,
@@ -200,7 +221,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           priceLinesRef.current.push(
             candleSeries.createPriceLine({
               price: valPrice,
-              color: '#10b981',
+              color: '#f43f5e',
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: true,
@@ -209,11 +230,11 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           );
         }
 
-        // 将买卖信号时间戳吸附至最近 K 线打点
-        const kTimes = klines.map((k) => k.time);
+        // 将买卖信号时间戳同步偏移至北京时间并吸附至最近 K 线打点
+        const kTimes = klines.map((k) => k.time + BEIJING_OFFSET_SEC);
         const markers: SeriesMarker<Time>[] = signals
           .map((sig) => {
-            const sigSec = Math.floor(sig.created_at / 1000);
+            const sigSec = Math.floor(sig.created_at / 1000) + BEIJING_OFFSET_SEC;
             let nearest = kTimes[kTimes.length - 1];
             let minDiff = Infinity;
             for (const kt of kTimes) {
@@ -227,7 +248,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
             return {
               time: nearest as Time,
               position: isLong ? 'belowBar' : 'aboveBar',
-              color: isLong ? '#10b981' : '#f43f5e',
+              color: isLong ? '#f43f5e' : '#10b981',
               shape: isLong ? 'arrowUp' : 'arrowDown',
               text: `${sig.grade === 'A' ? '⭐A' : 'B'}${isLong ? '买' : '卖'} @${formatCryptoPrice(sig.trigger_price)}`,
             } as SeriesMarker<Time>;
@@ -237,10 +258,26 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       }
 
       if (cvdSeries.length > 0) {
-        spotLine.setData(cvdSeries.map((c) => ({ time: c.time as Time, value: c.spot_cvd })));
-        perpLine.setData(cvdSeries.map((c) => ({ time: c.time as Time, value: c.futures_cvd })));
+        spotLine.setData(
+          cvdSeries.map((c) => ({ time: (c.time + BEIJING_OFFSET_SEC) as Time, value: c.spot_cvd }))
+        );
+        perpLine.setData(
+          cvdSeries.map((c) => ({
+            time: (c.time + BEIJING_OFFSET_SEC) as Time,
+            value: c.futures_cvd,
+          }))
+        );
       }
     }, [klines, cvdSeries, pocPrice, vahPrice, valPrice, signals]);
+
+    const handleResetZoom = () => {
+      mainChartRef.current?.timeScale().fitContent();
+      subChartRef.current?.timeScale().fitContent();
+    };
+
+    const diagTags = cvdSummaryText
+      ? cvdSummaryText.split('；').filter(Boolean)
+      : [];
 
     return (
       <div className={Styles['charts-panel-root']}>
@@ -249,30 +286,41 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
             termKey="POC_VALUE_AREA"
             label={
               <strong>
-                {symbol} · {intervalLabel} K线走势与价值区边界
+                {symbol} · {intervalLabel} (UTC+8)
               </strong>
             }
           />
           <div className={Styles['legend-row']}>
-            <span className={Styles['dot-vah']}>── VAH 上轨 ${formatCryptoPrice(vahPrice)}</span>
-            <span className={Styles['dot-poc']}>┈┈ POC 核心 ${formatCryptoPrice(pocPrice)}</span>
-            <span className={Styles['dot-val']}>── VAL 下轨 ${formatCryptoPrice(valPrice)}</span>
+            <span className={Styles['dot-vah']}>VAH ${formatCryptoPrice(vahPrice)}</span>
+            <span className={Styles['dot-poc']}>POC ${formatCryptoPrice(pocPrice)}</span>
+            <span className={Styles['dot-val']}>VAL ${formatCryptoPrice(valPrice)}</span>
+            <button type="button" className={Styles['fit-btn']} onClick={handleResetZoom}>
+              ⟳ 自适应视野
+            </button>
           </div>
         </div>
 
         <div ref={mainContainerRef} className={Styles['kline-canvas']} />
 
         <div className={Styles['sub-header']}>
-          <InfoTooltip termKey="DUAL_CVD_DIVERGENCE" label={<strong>现货 vs 合约双 CVD 背离照妖镜</strong>} />
+          <InfoTooltip termKey="DUAL_CVD_DIVERGENCE" label={<strong>现货 vs 合约双 CVD 背离副图</strong>} />
           <div className={Styles['cvd-legend']}>
-            <span className={Styles['spot-tag']}>━ 蓝线: 现货真金 CVD</span>
-            <span className={Styles['perp-tag']}>━ 橙线: 永续合约 CVD</span>
+            <span className={Styles['spot-tag']}>━ 现货 CVD</span>
+            <span className={Styles['perp-tag']}>━ 合约 CVD</span>
           </div>
         </div>
 
         <div ref={subContainerRef} className={Styles['cvd-canvas']} />
 
-        <div className={Styles['diag-banner']}>{cvdSummaryText}</div>
+        {diagTags.length > 0 && (
+          <div className={Styles['diag-tags-row']}>
+            {diagTags.map((tag, i) => (
+              <span key={i} className={Styles['diag-pill']}>
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

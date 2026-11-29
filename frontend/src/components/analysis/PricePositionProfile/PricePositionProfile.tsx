@@ -1,8 +1,8 @@
 /**
  * 分价位做空（左红）vs 做多（右绿）合约双向分布柱状图面板
- * 按价格从高到低排布（与左侧 K 线纵轴对齐），内置悬停价格档位深度白话透视器。
+ * 支持一键自动定位现价所在价格阶梯，并精简底部档位透视卡片。
  */
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PositionProfileData, PriceProfileLevel } from '../../../types/market';
 import { formatCryptoPrice, formatUsdCompact } from '../../../utils/formatters';
 import { InfoTooltip } from '../../common/InfoTooltip/InfoTooltip';
@@ -16,7 +16,7 @@ interface PricePositionProfileProps {
 
 export const PricePositionProfile: React.FC<PricePositionProfileProps> = React.memo(
   ({ profile, currentPrice }) => {
-    // 倒序排布（高价在上，低价在下，与 K 线价格轴完全一致）
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const descendingLevels = useMemo(
       () => [...profile.levels].sort((a, b) => b.price - a.price),
       [profile.levels]
@@ -24,67 +24,101 @@ export const PricePositionProfile: React.FC<PricePositionProfileProps> = React.m
 
     const [hoveredLevel, setHoveredLevel] = useState<PriceProfileLevel | null>(null);
 
-    const activeInspect = hoveredLevel || descendingLevels.find((l) => l.node_type === 'POC') || descendingLevels[0];
+    const currentIdx = useMemo(
+      () =>
+        descendingLevels.findIndex(
+          (lv) => currentPrice >= lv.price && currentPrice < lv.price + profile.bin_size
+        ),
+      [descendingLevels, currentPrice, profile.bin_size]
+    );
+
+    const scrollToCurrentPrice = useCallback(() => {
+      const box = scrollContainerRef.current;
+      if (!box || descendingLevels.length === 0) return;
+      const targetIdx =
+        currentIdx >= 0
+          ? currentIdx
+          : Math.max(
+            0,
+            descendingLevels.findIndex((l) => l.node_type === 'POC')
+          );
+      const rowApproxHeight = 26;
+      const targetTop = Math.max(0, targetIdx * rowApproxHeight - box.clientHeight / 2 + 20);
+      box.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }, [currentIdx, descendingLevels]);
+
+    // 切换分档粒度或初次加载时自动居中定位现价
+    useEffect(() => {
+      const timer = window.setTimeout(scrollToCurrentPrice, 80);
+      return () => window.clearTimeout(timer);
+    }, [profile.bin_size, descendingLevels.length, scrollToCurrentPrice]);
+
+    const activeInspect =
+      hoveredLevel ||
+      (currentIdx >= 0 ? descendingLevels[currentIdx] : null) ||
+      descendingLevels.find((l) => l.node_type === 'POC') ||
+      descendingLevels[0];
 
     return (
       <div className={Styles['position-profile-root']}>
         <div className={Styles['profile-header']}>
-          <InfoTooltip termKey="PRICE_POSITION_PROFILE" label={<strong>分价位多空合约底牌</strong>} />
-          <span>步长 ${profile.bin_size}</span>
+          <InfoTooltip termKey="PRICE_POSITION_PROFILE" label={<strong>分价多空筹码分布</strong>} />
+          <div className={Styles['header-right']}>
+            <span className={Styles['step-tag']}>步长 ${profile.bin_size}</span>
+            <button
+              type="button"
+              className={Styles['center-btn']}
+              title="滚动居中定位当前现价档位"
+              onClick={scrollToCurrentPrice}
+            >
+              🎯 现价
+            </button>
+          </div>
         </div>
 
         <div className={Styles['axis-caption']}>
-          <span className={Styles['cap-short']}>🔴 做空合约量</span>
-          <span className={Styles['cap-mid']}>价格阶梯</span>
-          <span className={Styles['cap-long']}>做多合约量 🟢</span>
+          <span className={Styles['cap-short']}>🟢 空单建仓</span>
+          <span className={Styles['cap-mid']}>价格档位</span>
+          <span className={Styles['cap-long']}>多单建仓 🔴</span>
         </div>
 
-        <div className={Styles['levels-scroll']}>
-          {descendingLevels.map((lv) => {
-            const isCurr =
-              currentPrice >= lv.price && currentPrice < lv.price + profile.bin_size;
-            return (
-              <ProfileRowItem
-                key={lv.price}
-                level={lv}
-                isCurrentPriceBin={isCurr}
-                onHover={setHoveredLevel}
-              />
-            );
-          })}
+        <div ref={scrollContainerRef} className={Styles['levels-scroll']}>
+          {descendingLevels.map((lv, idx) => (
+            <ProfileRowItem
+              key={lv.price}
+              level={lv}
+              isCurrentPriceBin={idx === currentIdx}
+              onHover={setHoveredLevel}
+            />
+          ))}
         </div>
 
-        {/* 底部档位悬停白话解读卡 */}
         {activeInspect && (
           <div className={Styles['hover-inspector']}>
             <div className={Styles['insp-head']}>
               <span>
-                档位 ${formatCryptoPrice(activeInspect.price)}{' '}
+                ${formatCryptoPrice(activeInspect.price)}
                 {activeInspect.node_type === 'POC'
-                  ? '· 🎯 POC最密核心'
+                  ? ' · 🎯 POC核心'
                   : activeInspect.node_type === 'HVN'
-                    ? '· ⛰️ 高量筹码峰'
+                    ? ' · ⛰️ 密集峰'
                     : ''}
+                {activeInspect.wall ? ` · 🛡️真墙 ${formatUsdCompact(activeInspect.wall.visible_usd)}` : ''}
               </span>
               <span
-                className={
-                  activeInspect.net_usd >= 0 ? Styles['net-long'] : Styles['net-short']
-                }
+                className={activeInspect.net_usd >= 0 ? Styles['net-long'] : Styles['net-short']}
               >
-                净{activeInspect.net_usd >= 0 ? '多头' : '空头'} {formatUsdCompact(activeInspect.net_usd, true)}
+                净{activeInspect.net_usd >= 0 ? '多' : '空'}{' '}
+                {formatUsdCompact(activeInspect.net_usd, true)}
               </span>
             </div>
-            <div>
-              多单建仓 {formatUsdCompact(activeInspect.long_usd)} ({activeInspect.long_pct}%) vs 空单建仓{' '}
-              {formatUsdCompact(activeInspect.short_usd)} ({activeInspect.short_pct}%)
-            </div>
-            <div>
-              {activeInspect.net_usd > 0
-                ? '💡 判读：该价位多头主动建仓占优，价格回踩此档易获多头主力成本护盘支撑。'
-                : '💡 判读：该价位空头主动压盘占优，价格反弹至此档易遭遇空头套保/压制阻力。'}
-              {activeInspect.wall
-                ? ` 同时盘口存在 ${formatUsdCompact(activeInspect.wall.visible_usd)} 已验证真挂单墙！`
-                : ''}
+            <div className={Styles['insp-sub']}>
+              <span>
+                多 {formatUsdCompact(activeInspect.long_usd)} ({activeInspect.long_pct}%)
+              </span>
+              <span>
+                空 {formatUsdCompact(activeInspect.short_usd)} ({activeInspect.short_pct}%)
+              </span>
             </div>
           </div>
         )}

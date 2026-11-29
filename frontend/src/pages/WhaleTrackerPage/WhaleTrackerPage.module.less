@@ -1,37 +1,70 @@
 .whale-page-root {
-  padding: 16px 18px 24px;
+  padding: 12px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 
   .summary-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 12px;
+    grid-template-columns: 1.5fr 1fr 1fr 1fr;
+    gap: 10px;
+
+    @media (max-width: 1024px) {
+      grid-template-columns: repeat(2, 1fr);
+    }
   }
 
   .stat-box {
-    padding: 12px 14px;
+    padding: 10px 14px;
     border-radius: var(--radius-md);
     background: var(--bg-panel);
     border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
 
-    .s-label {
+    .s-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       font-size: 12px;
       color: var(--text-secondary);
-      margin-bottom: 6px;
+    }
+
+    .seat-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .pos-bar {
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(16, 185, 129, 0.55);
+      overflow: hidden;
+
+      .pos-bar-long {
+        height: 100%;
+        width: var(--long-pct, 50%);
+        background: var(--color-long);
+        transition: width 0.3s ease;
+      }
+    }
+
+    .s-foot {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
     }
 
     .s-value {
       font-family: var(--font-mono);
-      font-size: 16px;
+      font-size: 17px;
       font-weight: 700;
-    }
-
-    .s-sub {
-      margin-top: 4px;
-      font-size: 11px;
-      color: var(--text-muted);
+      color: var(--text-primary);
     }
   }
 
@@ -49,8 +82,8 @@
 
   .main-split {
     display: grid;
-    grid-template-columns: minmax(0, 62fr) minmax(300px, 38fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 63fr) minmax(300px, 37fr);
+    gap: 12px;
     align-items: start;
   }
 

@@ -5,6 +5,7 @@
 import type {
   HorizonType,
   PositionAnalysisResponse,
+  PreferredExchangeOption,
   SignalsDashboardResponse,
   SystemStatusResponse,
   TradeFlowPageResponse,
@@ -56,6 +57,13 @@ export const apiClient = {
     requestJson<{ symbol: string; threshold_usdt: number }>('/api/settings/threshold', {
       method: 'POST',
       body: JSON.stringify({ symbol, threshold_usdt: thresholdUsdt }),
+    }),
+
+  /** 切换首选实盘主数据源 (auto / okx / binance / bitget) */
+  switchPreferredExchange: (mode: PreferredExchangeOption) =>
+    requestJson<{ mode: PreferredExchangeOption; activePrimary: string }>('/api/settings/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ preferred_exchange: mode }),
     }),
 
   /** 手动执行 7 天过期数据清理 */

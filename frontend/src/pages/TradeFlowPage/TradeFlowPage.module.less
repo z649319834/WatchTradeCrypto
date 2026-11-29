@@ -1,38 +1,83 @@
 .trade-flow-page-root {
-  padding: 16px 18px 24px;
+  padding: 12px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 
   .summary-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+
+    @media (max-width: 1024px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .stat-card {
-    padding: 12px 14px;
+    padding: 10px 14px;
     border-radius: var(--radius-md);
     background: var(--bg-panel);
     border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
 
-    .stat-title {
+    .stat-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 12px;
       color: var(--text-secondary);
-      margin-bottom: 6px;
     }
 
-    .stat-main {
+    .stat-val {
       font-family: var(--font-mono);
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       color: var(--text-primary);
     }
 
-    .stat-sub {
-      margin-top: 4px;
+    .ratio-bar {
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(16, 185, 129, 0.55);
+      overflow: hidden;
+
+      .ratio-buy {
+        height: 100%;
+        width: var(--buy-pct, 50%);
+        background: var(--color-long);
+        transition: width 0.3s ease;
+      }
+    }
+
+    .stat-foot {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
       font-size: 11px;
       color: var(--text-muted);
+    }
+
+    .stat-foot-single {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .liq-pair {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+
+      .sep {
+        color: var(--text-muted);
+      }
     }
   }
 
@@ -46,8 +91,8 @@
 
   .main-grid {
     display: grid;
-    grid-template-columns: minmax(0, 64fr) minmax(300px, 36fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 65fr) minmax(300px, 35fr);
+    gap: 12px;
     align-items: start;
   }
 

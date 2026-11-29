@@ -1,8 +1,0 @@
-# 加密货币多空合约分布与高准确率买卖点监控系统 - Python 后端依赖
-fastapi>=0.109.0
-uvicorn[standard]>=0.27.0
-websockets>=11.0.3
-aiohttp>=3.9.0
-pyyaml>=6.0.1
-pydantic>=2.5.0
-

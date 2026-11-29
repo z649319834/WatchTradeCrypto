@@ -1,13 +1,13 @@
 /**
- * 全局实时 WebSocket 总线与悬浮通知提醒框队列 Context
+ * 全局实时 WebSocket 总线与顶部滚动播报队列 Context
  * 核心特性：
- * 1. 维护全局唯一 WebSocket (/ws/stream)，支持断线自动退避重连与心跳保活；
- * 2. 高频成交流水 (trade_tick) 通过订阅回调按需节流分发，不引发全局组件树无效重渲染；
- * 3. 实时捕获【🐋 巨鲸加减仓异动】、【💥 大额主动买卖扫盘】、【⭐ 共振买卖信号】，
- *    执行 2.5s 同币种同类别防刷屏合并，同屏最多叠放 4 条悬浮提醒框，并保留历史抽屉与联动音效！
+ * 1. 维护全局唯一 WebSocket (/ws/stream)，断线自动重连与心跳保活；
+ * 2. 启动时预载最新真实巨鲸异动、A/B级信号与大额扫单填充顶部跑马灯轮播池，实时新事件自动置顶汇入滚动流；
+ * 3. 支持总开关 (toastEnabled) 一键显隐滚动播报条，并独立驱动 8 类高辨识度交易合成音效。
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTradeSoundAlert, type SoundToneType } from '../hooks/useTradeSoundAlert';
+import { apiClient } from '../services/apiClient';
 import type {
   ClusteredTradeItem,
   GlobalAlertNotification,
@@ -33,8 +33,29 @@ interface GlobalAlertContextValue {
 
 const GlobalAlertContext = createContext<GlobalAlertContextValue | null>(null);
 
+function shortCoin(symbol: string): string {
+  return String(symbol || '').toUpperCase().replace(/USDT$/, '');
+}
+
+function conciseWhaleVerb(action: string): string {
+  switch (action) {
+    case 'NEW_OPEN':
+      return '新建';
+    case 'ADD_POS':
+      return '加仓';
+    case 'REDUCE_POS':
+      return '减仓';
+    case 'REVERSE_POS':
+      return '反手';
+    case 'CLOSE_ALL':
+      return '清仓';
+    default:
+      return '重仓';
+  }
+}
+
 export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { alertPrefs, refreshIntervalMs } = useGlobalSettings();
+  const { activeSymbol, alertPrefs, refreshIntervalMs } = useGlobalSettings();
   const { playSound } = useTradeSoundAlert();
 
   const [activeToasts, setActiveToasts] = useState<GlobalAlertNotification[]>([]);
@@ -44,8 +65,87 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const alertPrefsRef = useRef(alertPrefs);
   alertPrefsRef.current = alertPrefs;
+  const seededRef = useRef(false);
 
-  // 高频流水缓冲池与订阅者集合（彻底隔离全局重渲染）
+  // 首次挂载拉取近期真实大单/巨鲸/信号种子数据，使滚动播报栏开箱即展示真实盘面要闻
+  useEffect(() => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+
+    (async () => {
+      try {
+        const [whalesRes, sigRes, flowRes] = await Promise.all([
+          apiClient.getWhaleTracker('ALL').catch(() => null),
+          apiClient.getSignalsDashboard({ symbol: activeSymbol, scope: 'ALL' }).catch(() => null),
+          apiClient.getTradeFlowData({ symbol: activeSymbol, onlyWhale: true }).catch(() => null),
+        ]);
+
+        const seeds: GlobalAlertNotification[] = [];
+
+        for (const s of (sigRes?.signals || []).slice(0, 3)) {
+          const isLong = s.direction === 'LONG';
+          const hz = s.horizon === 'LONG_TERM' ? '长线' : '短线';
+          const coin = shortCoin(s.symbol);
+          seeds.push({
+            id: s.id,
+            category: 'RESONANCE_SIGNAL',
+            symbol: s.symbol,
+            title: `${s.grade === 'A' ? '⭐' : '📌'} ${coin}${hz}${isLong ? '做多' : '做空'}信号`,
+            detail: `${s.grade}级 ${s.total_score}分 · 建仓 $${formatCryptoPrice(s.entry_low)}~${formatCryptoPrice(s.entry_high)}`,
+            accent: s.grade === 'A' ? 'gold' : isLong ? 'long' : 'short',
+            targetRoute: '/signals',
+            count: 1,
+            timestamp: s.created_at,
+          });
+        }
+
+        for (const p of (whalesRes?.positions || []).slice(0, 3)) {
+          const coin = shortCoin(p.symbol);
+          seeds.push({
+            id: `wh_pos_${p.address}_${p.symbol}`,
+            category: 'WHALE_DELTA',
+            symbol: p.symbol,
+            title: `🐋 ${coin}巨鲸${conciseWhaleVerb(p.latest_action)}${p.side === 'LONG' ? '多单' : '空单'}`,
+            detail: `${p.label} · 仓位 ${formatUsdCompact(p.position_usd)} @ $${formatCryptoPrice(p.entry_price)}`,
+            accent: 'whale',
+            targetRoute: '/whales',
+            count: 1,
+            timestamp: p.updated_at,
+          });
+        }
+
+        for (const t of (flowRes?.trades || []).slice(0, 3)) {
+          const isBuy = t.side === 'BUY';
+          const coin = shortCoin(t.symbol);
+          const mkt = t.market_type === 'spot' ? '现货' : '合约';
+          const headline = t.is_liquidation
+            ? `💥 ${coin}${isBuy ? '空单' : '多单'}强平爆仓`
+            : `${isBuy ? '🔴' : '🟢'} ${coin}${mkt}大额${isBuy ? '买入' : '卖出'}`;
+          seeds.push({
+            id: t.id,
+            category: 'LARGE_TRADE',
+            symbol: t.symbol,
+            title: headline,
+            detail: `${formatUsdCompact(t.quote_volume)} @ $${formatCryptoPrice(t.price)}`,
+            accent: isBuy ? 'long' : 'short',
+            targetRoute: '/trade-flow',
+            count: 1,
+            timestamp: t.timestamp,
+          });
+        }
+
+        if (seeds.length > 0) {
+          seeds.sort((a, b) => b.timestamp - a.timestamp);
+          const topSeeds = seeds.slice(0, 8);
+          setActiveToasts((prev) => (prev.length > 0 ? prev : topSeeds));
+          setAlertHistory((prev) => (prev.length > 0 ? prev : topSeeds));
+        }
+      } catch {
+        // 忽略预载异常
+      }
+    })();
+  }, [activeSymbol]);
+
   const tickBufferRef = useRef<ClusteredTradeItem[]>([]);
   const tickSubscribersRef = useRef<Set<TradeTickSubscriber>>(new Set());
 
@@ -56,9 +156,8 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, []);
 
-  // 根据用户顶栏选择的刷新间隔批量冲刷高频流水缓冲池
   useEffect(() => {
-    if (refreshIntervalMs === 0) return; // 手动刷新模式下不自动刷流
+    if (refreshIntervalMs === 0) return;
     const flushMs = Math.max(250, Math.min(refreshIntervalMs, 2000));
     const timer = window.setInterval(() => {
       if (tickBufferRef.current.length > 0 && tickSubscribersRef.current.size > 0) {
@@ -71,44 +170,52 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => window.clearInterval(timer);
   }, [refreshIntervalMs]);
 
-  const pushNotification = useCallback(
-    (incoming: GlobalAlertNotification, soundTone?: SoundToneType, isGradeA = true) => {
-      setActiveToasts((prev) => {
-        // 2.5秒内若已有同币种同类别的弹窗，直接合并计数避免刷屏遮挡视线
-        const existingIdx = prev.findIndex(
-          (item) =>
-            item.category === incoming.category &&
-            item.symbol === incoming.symbol &&
-            item.accent === incoming.accent &&
-            incoming.timestamp - item.timestamp <= 2500
-        );
-        if (existingIdx >= 0) {
-          const updated = [...prev];
-          const target = updated[existingIdx];
-          updated[existingIdx] = {
-            ...incoming,
-            id: target.id,
-            count: target.count + 1,
-          };
-          return updated;
-        }
-        return [incoming, ...prev].slice(0, 4);
-      });
+  const dispatchAlertEvent = useCallback(
+    (
+      incoming: GlobalAlertNotification,
+      opts: {
+        categoryToastAllowed: boolean;
+        soundTone?: SoundToneType;
+        isHighPrioritySound?: boolean;
+      }
+    ) => {
+      const prefs = alertPrefsRef.current;
 
       setAlertHistory((prev) => [incoming, ...prev].slice(0, 60));
       setUnreadCount((c) => c + 1);
 
-      const prefs = alertPrefsRef.current;
-      if (prefs.soundEnabled && soundTone) {
-        if (!prefs.onlyGradeASound || isGradeA) {
-          playSound(soundTone, false);
+      if (prefs.toastEnabled && opts.categoryToastAllowed) {
+        setActiveToasts((prev) => {
+          const existingIdx = prev.findIndex(
+            (item) =>
+              item.category === incoming.category &&
+              item.symbol === incoming.symbol &&
+              item.accent === incoming.accent &&
+              incoming.timestamp - item.timestamp <= 3000
+          );
+          if (existingIdx >= 0) {
+            const updated = [...prev];
+            const target = updated[existingIdx];
+            updated[existingIdx] = {
+              ...incoming,
+              id: target.id,
+              count: target.count + 1,
+            };
+            return updated;
+          }
+          return [incoming, ...prev].slice(0, 10);
+        });
+      }
+
+      if (prefs.soundEnabled && opts.soundTone) {
+        if (!prefs.onlyGradeASound || opts.isHighPrioritySound) {
+          playSound(opts.soundTone, prefs.soundVolume ?? 0.85, false);
         }
       }
     },
     [playSound]
   );
 
-  // 建立常驻 WebSocket 监听与指数退避重连
   useEffect(() => {
     let unmounted = false;
     let ws: WebSocket | null = null;
@@ -143,69 +250,91 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
             if (tickBufferRef.current.length > 150) {
               tickBufferRef.current.length = 150;
             }
-          } else if (msg.type === 'whale_delta_alert' && msg.data && prefs.whaleToastEnabled) {
+          } else if (msg.type === 'ticker_update' && msg.data) {
+            window.dispatchEvent(new CustomEvent('wtc:ticker_update', { detail: msg.data }));
+          } else if (msg.type === 'whale_delta_alert' && msg.data) {
             const d = msg.data as WhaleDeltaItem;
             const actionStr = formatWhaleAction(d.action);
             const dirStr = d.side === 'LONG' ? '多单' : '空单';
-            pushNotification(
+            const coin = shortCoin(d.symbol);
+            dispatchAlertEvent(
               {
                 id: d.id || `wh_${Date.now()}`,
                 category: 'WHALE_DELTA',
                 symbol: d.symbol,
-                title: `🐋 ${d.symbol} 实名巨鲸调仓异动`,
-                detail: `${d.label} (${shortenAddress(d.address)}) ${actionStr}${dirStr} ${formatUsdCompact(d.delta_usd, true)} · 均价 $${formatCryptoPrice(d.entry_price)}`,
+                title: `🐋 ${coin}巨鲸${conciseWhaleVerb(d.action)}${dirStr}`,
+                detail: `${d.label} (${shortenAddress(d.address)}) ${actionStr}${dirStr} ${formatUsdCompact(d.delta_usd, true)} @ $${formatCryptoPrice(d.entry_price)}`,
                 accent: 'whale',
                 targetRoute: '/whales',
                 count: 1,
                 timestamp: d.timestamp || Date.now(),
               },
-              'whale',
-              true
+              {
+                categoryToastAllowed: prefs.whaleToastEnabled,
+                soundTone: 'whale',
+                isHighPrioritySound: true,
+              }
             );
-          } else if (msg.type === 'large_trade_alert' && msg.data && prefs.largeTradeToastEnabled) {
+          } else if (msg.type === 'large_trade_alert' && msg.data) {
             const t = msg.data as ClusteredTradeItem;
             const isBuy = t.side === 'BUY';
-            const mktLabel = t.market_type === 'spot' ? '现货' : '合约';
-            const actionDesc = t.is_liquidation
-              ? isBuy
-                ? '空单强平爆仓'
-                : '多单强平爆仓'
-              : isBuy
-                ? `${mktLabel}大额主动扫买`
-                : `${mktLabel}大额主动砸卖`;
-            pushNotification(
+            const isSpot = t.market_type === 'spot';
+            const mktLabel = isSpot ? '现货' : '合约';
+            const coin = shortCoin(t.symbol);
+            const headline = t.is_liquidation
+              ? `💥 ${coin}${isBuy ? '空单' : '多单'}强平爆仓`
+              : `${isBuy ? '🔴' : '🟢'} ${coin}${mktLabel}大额${isBuy ? '买入' : '卖出'}`;
+
+            const tone: SoundToneType = t.is_liquidation
+              ? 'liquidation'
+              : isSpot
+                ? isBuy
+                  ? 'spot_buy'
+                  : 'spot_sell'
+                : isBuy
+                  ? 'futures_buy'
+                  : 'futures_sell';
+
+            dispatchAlertEvent(
               {
                 id: t.id || `lt_${Date.now()}`,
                 category: 'LARGE_TRADE',
                 symbol: t.symbol,
-                title: `${isBuy ? '🟢' : '🔴'} ${t.symbol} ${actionDesc}`,
-                detail: `成交总额 ${formatUsdCompact(t.quote_volume)} @ $${formatCryptoPrice(t.price)} (聚簇 ${t.trade_count} 笔)`,
+                title: headline,
+                detail: `${formatUsdCompact(t.quote_volume)} @ $${formatCryptoPrice(t.price)} (合并${t.trade_count}笔)`,
                 accent: isBuy ? 'long' : 'short',
                 targetRoute: '/trade-flow',
                 count: 1,
                 timestamp: t.timestamp || Date.now(),
               },
-              isBuy ? 'buy' : 'sell',
-              false
+              {
+                categoryToastAllowed: prefs.largeTradeToastEnabled,
+                soundTone: tone,
+                isHighPrioritySound: t.is_liquidation,
+              }
             );
-          } else if (msg.type === 'signal_alert' && msg.data && prefs.signalToastEnabled) {
+          } else if (msg.type === 'signal_alert' && msg.data) {
             const s = msg.data as TradingSignalItem;
             const isLong = s.direction === 'LONG';
-            const hz = s.horizon === 'LONG_TERM' ? '长线天级' : '短线分钟级';
-            pushNotification(
+            const hz = s.horizon === 'LONG_TERM' ? '长线' : '短线';
+            const coin = shortCoin(s.symbol);
+            dispatchAlertEvent(
               {
                 id: s.id || `sig_${Date.now()}`,
                 category: 'RESONANCE_SIGNAL',
                 symbol: s.symbol,
-                title: `${s.grade === 'A' ? '⭐ A级强共振' : '📌 B级信号'} · ${s.symbol} ${hz}${isLong ? '做多' : '做空'}`,
-                detail: `得分 ${s.total_score}/100 · 建仓 $${formatCryptoPrice(s.entry_low)}~${formatCryptoPrice(s.entry_high)} · 止损 $${formatCryptoPrice(s.stop_loss)}`,
+                title: `${s.grade === 'A' ? '⭐' : '📌'} ${coin}${hz}${isLong ? '做多' : '做空'}信号`,
+                detail: `${s.grade}级 ${s.total_score}分 · 建仓 $${formatCryptoPrice(s.entry_low)}~${formatCryptoPrice(s.entry_high)}`,
                 accent: s.grade === 'A' ? 'gold' : isLong ? 'long' : 'short',
                 targetRoute: '/signals',
                 count: 1,
                 timestamp: s.created_at || Date.now(),
               },
-              isLong ? 'buy' : 'sell',
-              s.grade === 'A'
+              {
+                categoryToastAllowed: prefs.signalToastEnabled,
+                soundTone: isLong ? 'signal_long' : 'signal_short',
+                isHighPrioritySound: s.grade === 'A',
+              }
             );
           }
         } catch {
@@ -227,15 +356,27 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
     };
 
-    connect();
+    let initTimer: number | null = null;
+
+    // 延迟 50ms 建连并在 CONNECTING 态安全关闭，彻底规避 React StrictMode 双挂载打断握手引发代理层 EPIPE
+    initTimer = window.setTimeout(connect, 50);
 
     return () => {
       unmounted = true;
+      if (initTimer) window.clearTimeout(initTimer);
       if (pingTimer) window.clearInterval(pingTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      ws?.close();
+      if (ws) {
+        if (ws.readyState === WebSocket.CONNECTING) {
+          const pendingWs = ws;
+          pendingWs.onopen = () => pendingWs.close();
+          pendingWs.onerror = () => {};
+        } else if (ws.readyState === WebSocket.OPEN) {
+          ws.close();
+        }
+      }
     };
-  }, [pushNotification]);
+  }, [dispatchAlertEvent]);
 
   const dismissToast = useCallback((id: string) => {
     setActiveToasts((prev) => prev.filter((item) => item.id !== id));
@@ -251,7 +392,7 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const playPreviewSound = useCallback(
     (tone: SoundToneType) => {
-      playSound(tone, true);
+      playSound(tone, alertPrefsRef.current.soundVolume ?? 0.85, true);
     },
     [playSound]
   );

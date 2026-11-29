@@ -1,78 +1,78 @@
-# 加密货币多空合约分布与高准确率买卖点监控系统 - 全局配置文件
-
-# 1. 常驻监控自选币种列表（支持通过前端顶栏随时动态增删并持久化回本文件）
 symbols:
-  - BTCUSDT
-  - ETHUSDT
-  - SOLUSDT
-  - BNBUSDT
-
-# 2. 服务监听与 7 天滚动存储配置
+- BTCUSDT
+- ETHUSDT
 server:
-  host: "0.0.0.0"
+  host: 0.0.0.0
   port: 8000
-
 storage:
-  db_path: "data/crypto_monitor.db"
-  retention_days: 7                # 严格以 7 天为一个周期滚动保留数据
-  clean_interval_seconds: 3600     # 每 1 小时自动执行一次过期清理与碎片整理
-  batch_flush_interval_ms: 1000    # 异步内存缓冲批量落盘间隔 (毫秒)
-
-# 3. 多市场数据源连接参数
+  db_path: data/crypto_monitor.db
+  retention_days: 7
+  clean_interval_seconds: 3600
+  batch_flush_interval_ms: 1000
 collector:
-  binance_futures_ws: "wss://fstream.binance.com/stream"
-  binance_spot_ws: "wss://stream.binance.com:9443/stream"
-  binance_futures_rest: "https://fapi.binance.com"
-  binance_spot_rest: "https://api.binance.com"
-  hyperliquid_info_api: "https://api.hyperliquid.xyz/info"
-  enable_spot_stream: true         # 开启现货流用于双 CVD 背离真伪识别
-  enable_hyperliquid_whales: true  # 开启链上实名巨鲸合约仓位风向同步
-  cluster_window_ms: 50            # 毫秒级碎单还原大单聚簇时间窗 (50ms)
-  oi_poll_interval_seconds: 30     # 持仓量与资金费率轮询间隔 (秒)
-  whale_poll_interval_seconds: 45  # 链上实名巨鲸仓位变动轮询间隔 (秒)
-
-# 4. 大额主动买卖扫盘与巨鲸异动全局弹窗阈值 (USDT)
+  # 主数据源选择模式: auto (按 Binance -> OKX -> Bitget 探针自动选唯一主源) | binance | okx | bitget
+  preferred_exchange: auto
+  # 可选代理地址 (例如 http://127.0.0.1:7890)，留空则自动读取 HTTPS_PROXY / HTTP_PROXY 或直连
+  proxy_url: ""
+  binance_futures_ws: wss://fstream.binance.com/stream
+  binance_spot_ws: wss://stream.binance.com:9443/stream
+  binance_futures_rest: https://fapi.binance.com
+  binance_spot_rest: https://api.binance.com
+  binance_vision_rest: https://data-api.binance.vision
+  binance_vision_ws: wss://data-stream.binance.vision/stream
+  okx_rest: https://www.okx.com
+  okx_public_ws: wss://ws.okx.com:8443/ws/v5/public
+  okx_business_ws: wss://ws.okx.com:8443/ws/v5/business
+  bitget_rest: https://api.bitget.com
+  bitget_ws: wss://ws.bitget.com/v2/ws/public
+  hyperliquid_info_api: https://api.hyperliquid.xyz/info
+  enable_spot_stream: true
+  enable_hyperliquid_whales: true
+  cluster_window_ms: 50
+  oi_poll_interval_seconds: 25
+  whale_poll_interval_seconds: 40
+  price_sanity_deviation_pct: 3.0
 large_trade_thresholds:
-  default: 50000.0
-  BTCUSDT: 150000.0
-  ETHUSDT: 80000.0
-  SOLUSDT: 40000.0
-  BNBUSDT: 40000.0
-
+  default: 50000
+  BTCUSDT: 150000
+  ETHUSDT: 80000
+  SOLUSDT: 40000
+  BNBUSDT: 40000
 whale_tracker:
-  min_position_usd: 500000.0       # 纳入追踪的巨鲸最小持仓门槛 (50万美元)
-  min_delta_alert_usd: 100000.0    # 触发全局巨鲸异动提醒框的最小加减仓变化额 (10万美元)
-  tracked_addresses:               # 知名链上高频高胜率巨鲸/机构观测池 (支持自动扩展活跃大户)
-    - address: "0x20c2d95a3dfdca9e9ad12794d5fa6fad99da44f5"
-      label: "高胜率波段聪明钱 #1"
-      win_rate: 0.78
-    - address: "0x7fdafde5cfb5465924316eced2d3715494c517d1"
-      label: "千万级趋势巨鲸 #2"
-      win_rate: 0.72
-    - address: "0x8af700ba841f30e0a3fcb0ee4c4a9d223e1efa05"
-      label: "机构量化多空旗舰 #3"
-      win_rate: 0.75
-    - address: "0x5b5d51203a0f9079f8aeb098a6523a13f298c060"
-      label: "Hyperliquid 顶级狙击手 #4"
-      win_rate: 0.81
-
-# 5. 微观盘口防欺诈 (Anti-Spoofing) 与分价筹码参数
+  min_position_usd: 250000
+  min_delta_alert_usd: 100000
+  tracked_addresses:
+  - address: '0xf5d81a135f756ca16544e53c20fc20643ec3ad53'
+    label: '链上九位数旗舰聪明钱 #1'
+    win_rate: 0.84
+  - address: '0x85ecf584f25db6f146718b86d493e33c5af72052'
+    label: 'Hyperliquid 顶级趋势巨鲸 #2'
+    win_rate: 0.82
+  - address: '0x399965e15d4e61ec3529cc98b7f7ebb93b733336'
+    label: '波段主力狙击巨鲸 #3'
+    win_rate: 0.79
+  - address: '0x7fdafde5cfb5465924316eced2d3715494c517d1'
+    label: '千万级多空趋势巨鲸 #4'
+    win_rate: 0.76
+  - address: '0x7839e2f2c375dd2935193f2736167514efff9916'
+    label: '高频动量突破主力 #5'
+    win_rate: 0.77
+  - address: '0x8af700ba841f30e0a3fcb0ee4c4a9d223e1efa05'
+    label: '机构量化多空对冲池 #6'
+    win_rate: 0.75
 microstructure:
-  depth_range_pct: 0.03            # 监控现价 ±3% 核心博弈盘口深度
-  wall_min_multiple: 3.5           # 超过盘口平均档位挂单量 3.5 倍视为候选挂单墙
-  age_tau_seconds: 90.0            # 挂单存活时长指数加权时间常数 τ (秒)
-  spoof_approach_pct: 0.0018       # 价格逼近至 0.18% 内触发逃跑撤单检验
-  spoof_pull_ratio: 0.80           # 未成交消失比例 > 80% 判定为 Spoofing 虚假诱单
-  iceberg_fill_ratio: 1.50         # 累计成交 / 最大可见挂单 > 1.5 倍判定为机构冰山真墙
-  target_price_bins: 60            # 自适应价格分箱目标档位数 (50~80 档)
-  value_area_pct: 0.70             # 拍卖市场理论 70% 价值区覆盖比例
-
-# 6. 长短线四维共振买卖点评分参数
+  depth_range_pct: 0.03
+  wall_min_multiple: 3.5
+  age_tau_seconds: 90
+  spoof_approach_pct: 0.0018
+  spoof_pull_ratio: 0.8
+  iceberg_fill_ratio: 1.5
+  target_price_bins: 60
+  value_area_pct: 0.7
 decision:
-  grade_a_threshold: 80            # ⭐ A级强共振精选信号最低分 (满分100)
-  grade_b_threshold: 65            # 📌 B级常规信号最低分
-  cooldown_seconds: 300            # 同币种同周期同方向信号冷却时间 (秒)
-  atr_period: 14                   # 动态止损止盈 ATR 周期
-  short_stop_atr_mult: 1.2         # 短线(分钟级)止损 ATR 倍数
-  long_stop_atr_mult: 1.8          # 长线(天级)止损 ATR 倍数
-
+  grade_a_threshold: 80
+  grade_b_threshold: 65
+  cooldown_seconds: 300
+  atr_period: 14
+  short_stop_atr_mult: 1.2
+  long_stop_atr_mult: 1.8

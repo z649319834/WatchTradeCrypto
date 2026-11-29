@@ -39,13 +39,13 @@ export const OnchainWhaleCompareCard: React.FC<OnchainWhaleCompareCardProps> = R
           </div>
           <div className={Styles['quad-grid']}>
             <div className={Styles['quad-cell']}>
-              <div className={Styles['q-title']}>🟢 真多头开仓</div>
+              <div className={Styles['q-title']}>🔴 真多头开仓</div>
               <div className={`${Styles['q-val']} ${Styles['c-long']}`}>
                 {quadrant.long_open_pct}% ({formatUsdCompact(quadrant.long_open_usd)})
               </div>
             </div>
             <div className={Styles['quad-cell']}>
-              <div className={Styles['q-title']}>🔴 真空头开仓</div>
+              <div className={Styles['q-title']}>🟢 真空头开仓</div>
               <div className={`${Styles['q-val']} ${Styles['c-short']}`}>
                 {quadrant.short_open_pct}% ({formatUsdCompact(quadrant.short_open_usd)})
               </div>

@@ -1,16 +1,15 @@
 /**
  * 路由 Tab 2: 📊 多空筹码分析页 (/analysis)
- * 支持一键切换【🟢 长线视角 (天级 · 7天全量多空筹码)】与【🟡 短线视角 (分钟级 · 日内活跃筹码)】，
- * 三栏联动展示：K线&双CVD副图 + 高清分价做空(左红)/做多(右绿)双向柱状图 + 四象限归因与链上实名巨鲸印证。
+ * 精简顶栏为一体化分段切换 + 核心价值区点位速览带，联动 K 线/双 CVD 与分价筹码双向分布图。
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { KlineSignalChart } from '../../components/analysis/KlineSignalChart/KlineSignalChart';
 import { OnchainWhaleCompareCard } from '../../components/analysis/OnchainWhaleCompareCard/OnchainWhaleCompareCard';
 import { PricePositionProfile } from '../../components/analysis/PricePositionProfile/PricePositionProfile';
-import { InfoTooltip } from '../../components/common/InfoTooltip/InfoTooltip';
 import { useGlobalSettings } from '../../context/GlobalSettingsContext';
 import { apiClient } from '../../services/apiClient';
 import type { HorizonType, PositionAnalysisResponse } from '../../types/market';
+import { formatCryptoPrice } from '../../utils/formatters';
 import Styles from './PositionAnalysisPage.module.less';
 
 export const PositionAnalysisPage: React.FC = () => {
@@ -18,6 +17,7 @@ export const PositionAnalysisPage: React.FC = () => {
   const [horizon, setHorizon] = useState<HorizonType>('LONG_TERM');
   const [targetBins, setTargetBins] = useState<number>(48);
   const [data, setData] = useState<PositionAnalysisResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
   const loadAnalysis = useCallback(async () => {
     try {
@@ -25,10 +25,13 @@ export const PositionAnalysisPage: React.FC = () => {
       setData(res);
     } catch {
       // 静默重试
+    } finally {
+      setLoading(false);
     }
   }, [activeSymbol, horizon, targetBins]);
 
   useEffect(() => {
+    setLoading(true);
     loadAnalysis();
   }, [loadAnalysis, manualRefreshVersion]);
 
@@ -39,66 +42,90 @@ export const PositionAnalysisPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [loadAnalysis, refreshIntervalMs]);
 
+  const prof = data?.profile;
+
   return (
     <div className={Styles['analysis-page-root']}>
-      {/* 顶部长短线分析维度控制条 */}
+      {/* 一体化精简控制与关键价位速览条 */}
       <div className={Styles['top-toolbar']}>
-        <div className={Styles['horizon-switch']}>
-          <InfoTooltip termKey="LONG_VS_SHORT_HORIZON" label={<strong>筹码统计周期切换：</strong>} />
+        <div className={Styles['segmented-group']}>
           <button
             type="button"
-            className={`${Styles['hz-btn']} ${horizon === 'LONG_TERM' ? Styles['hz-btn-long-active'] : ''}`}
+            className={`${Styles['seg-btn']} ${horizon === 'LONG_TERM' ? Styles['seg-active-long'] : ''}`}
             onClick={() => setHorizon('LONG_TERM')}
           >
-            🟢 长线视角 (天级 · 7天全量多空合约沉淀)
+            📅 长线 · 7天筹码 (1H)
           </button>
           <button
             type="button"
-            className={`${Styles['hz-btn']} ${horizon === 'SHORT_TERM' ? Styles['hz-btn-short-active'] : ''}`}
+            className={`${Styles['seg-btn']} ${horizon === 'SHORT_TERM' ? Styles['seg-active-short'] : ''}`}
             onClick={() => setHorizon('SHORT_TERM')}
           >
-            🟡 短线视角 (分钟级 · 日内活跃多空争夺)
+            ⚡ 短线 · 日内活跃 (5m)
           </button>
         </div>
 
+        {prof && (
+          <div className={Styles['key-levels-strip']}>
+            <span className={Styles['kv-chip']}>
+              现价 <strong>${formatCryptoPrice(data?.current_price ?? 0)}</strong>
+            </span>
+            <span className={`${Styles['kv-chip']} ${Styles['c-short']}`}>
+              VAH 阻力 ${formatCryptoPrice(prof.vah_price)}
+            </span>
+            <span className={`${Styles['kv-chip']} ${Styles['c-accent']}`}>
+              POC 核心 ${formatCryptoPrice(prof.poc_price)}
+            </span>
+            <span className={`${Styles['kv-chip']} ${Styles['c-long']}`}>
+              VAL 支撑 ${formatCryptoPrice(prof.val_price)}
+            </span>
+          </div>
+        )}
+
         <div className={Styles['bins-control']}>
-          <span>价格分档精细度:</span>
-          <select
-            className={Styles['bin-select']}
-            value={targetBins}
-            onChange={(e) => setTargetBins(Number(e.target.value))}
-          >
-            <option value={32}>紧凑阶梯 (32档)</option>
-            <option value={48}>标准透视 (48档)</option>
-            <option value={68}>精细显微 (68档)</option>
-          </select>
+          <span>分箱粒度</span>
+          <div className={Styles['bin-pills']}>
+            {[32, 48, 68].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`${Styles['bin-pill']} ${targetBins === n ? Styles['bin-pill-active'] : ''}`}
+                onClick={() => setTargetBins(n)}
+              >
+                {n}档
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* 三栏主工作区 */}
-      {data && (
-        <div className={Styles['three-col-layout']}>
-          <KlineSignalChart
-            symbol={data.symbol}
-            intervalLabel={horizon === 'LONG_TERM' ? '1小时K线 (7天跨度)' : '5分钟K线 (日内短波)'}
-            klines={data.klines}
-            cvdSeries={data.dual_cvd.series}
-            cvdSummaryText={data.dual_cvd.summary_text}
-            pocPrice={data.profile.poc_price}
-            vahPrice={data.profile.vah_price}
-            valPrice={data.profile.val_price}
-            signals={data.signals}
-          />
+      {!data && loading ? (
+        <div className={Styles['loading-box']}>正在同步 {activeSymbol} 实盘 K 线与分价筹码数据...</div>
+      ) : (
+        data && (
+          <div className={Styles['three-col-layout']}>
+            <KlineSignalChart
+              symbol={data.symbol}
+              intervalLabel={horizon === 'LONG_TERM' ? '1H K线' : '5m K线'}
+              klines={data.klines}
+              cvdSeries={data.dual_cvd.series}
+              cvdSummaryText={data.dual_cvd.summary_text}
+              pocPrice={data.profile.poc_price}
+              vahPrice={data.profile.vah_price}
+              valPrice={data.profile.val_price}
+              signals={data.signals}
+            />
 
-          <PricePositionProfile profile={data.profile} currentPrice={data.current_price} />
+            <PricePositionProfile profile={data.profile} currentPrice={data.current_price} />
 
-          <OnchainWhaleCompareCard
-            quadrant={data.profile.quadrant_summary}
-            dominantLongZone={data.profile.dominant_long_zone}
-            dominantShortZone={data.profile.dominant_short_zone}
-            whaleCompare={data.whale_compare}
-          />
-        </div>
+            <OnchainWhaleCompareCard
+              quadrant={data.profile.quadrant_summary}
+              dominantLongZone={data.profile.dominant_long_zone}
+              dominantShortZone={data.profile.dominant_short_zone}
+              whaleCompare={data.whale_compare}
+            />
+          </div>
+        )
       )}
     </div>
   );

@@ -8,14 +8,22 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../services/apiClient';
-import type { RefreshIntervalOption, SymbolTickerInfo, SystemStatusResponse } from '../types/market';
+import type {
+  PriceChangeBasis,
+  RefreshIntervalOption,
+  SymbolTickerInfo,
+  SystemStatusResponse,
+} from '../types/market';
 
-interface AlertPreferences {
+export interface AlertPreferences {
+  toastEnabled: boolean;
   soundEnabled: boolean;
+  soundVolume: number;
   onlyGradeASound: boolean;
   whaleToastEnabled: boolean;
   largeTradeToastEnabled: boolean;
   signalToastEnabled: boolean;
+  changeBasis: PriceChangeBasis;
 }
 
 interface GlobalSettingsContextValue {
@@ -49,28 +57,28 @@ export const GlobalSettingsProvider: React.FC<{ children: React.ReactNode }> = (
   const [manualRefreshVersion, setManualRefreshVersion] = useState<number>(0);
 
   const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() => {
+    const defaults: AlertPreferences = {
+      toastEnabled: true,
+      soundEnabled: true,
+      soundVolume: 0.85,
+      onlyGradeASound: false,
+      whaleToastEnabled: true,
+      largeTradeToastEnabled: true,
+      signalToastEnabled: true,
+      changeBasis: 'UTC8',
+    };
     try {
       const saved = localStorage.getItem(STORAGE_PREFS_KEY);
       if (saved) {
         return {
-          soundEnabled: true,
-          onlyGradeASound: false,
-          whaleToastEnabled: true,
-          largeTradeToastEnabled: true,
-          signalToastEnabled: true,
+          ...defaults,
           ...JSON.parse(saved),
         };
       }
     } catch {
       // 忽略本地存储读取异常
     }
-    return {
-      soundEnabled: true,
-      onlyGradeASound: false,
-      whaleToastEnabled: true,
-      largeTradeToastEnabled: true,
-      signalToastEnabled: true,
-    };
+    return defaults;
   });
 
   const updateAlertPrefs = useCallback((patch: Partial<AlertPreferences>) => {
@@ -101,7 +109,23 @@ export const GlobalSettingsProvider: React.FC<{ children: React.ReactNode }> = (
   useEffect(() => {
     refreshSystemStatus();
     const timer = window.setInterval(refreshSystemStatus, 5000);
-    return () => window.clearInterval(timer);
+    const onTickerUpdate = (evt: Event) => {
+      const tk = (evt as CustomEvent<SymbolTickerInfo>).detail;
+      if (!tk?.symbol || !(tk.price > 0)) return;
+      setSystemStatus((prev) => {
+        if (!prev) return prev;
+        const exists = prev.tickers.some((item) => item.symbol === tk.symbol);
+        const nextTickers = exists
+          ? prev.tickers.map((item) => (item.symbol === tk.symbol ? { ...item, ...tk } : item))
+          : [...prev.tickers, tk];
+        return { ...prev, tickers: nextTickers };
+      });
+    };
+    window.addEventListener('wtc:ticker_update', onTickerUpdate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('wtc:ticker_update', onTickerUpdate);
+    };
   }, [refreshSystemStatus]);
 
   const setActiveSymbol = useCallback((sym: string) => {

@@ -86,6 +86,27 @@
       font-size: 11px;
       color: var(--text-muted);
     }
+
+    .addr-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .copy-btn {
+      padding: 0 4px;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      cursor: pointer;
+
+      &:hover {
+        color: var(--color-accent);
+        background: var(--bg-elevated);
+      }
+    }
   }
 
   .mono-val {

@@ -1,6 +1,6 @@
 /**
  * 路由 Tab 3: 🐋 巨鲸动向监控页 (/whales)
- * 追踪链上实名大户与高胜率聪明钱的多空持仓总额对比、开仓均价、强平价以及实时加减仓异动时间轴。
+ * 精简顶部多空力量对比条 + 持仓榜单与实时调仓流联动。
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { InfoTooltip } from '../../components/common/InfoTooltip/InfoTooltip';
@@ -40,24 +40,37 @@ export const WhaleTrackerPage: React.FC = () => {
   }, [loadWhales, refreshIntervalMs]);
 
   const sum = data?.summary;
+  const totPos = Math.max(1, (sum?.long_total_usd ?? 0) + (sum?.short_total_usd ?? 0));
+  const longPct = Math.round(((sum?.long_total_usd ?? totPos * 0.5) / totPos) * 100);
 
   return (
     <div className={Styles['whale-page-root']}>
       <div className={Styles['summary-row']}>
-        <div className={Styles['stat-box']}>
-          <div className={Styles['s-label']}>
-            <InfoTooltip termKey="ONCHAIN_WHALE_TRACKER" label="实名巨鲸多头 vs 空头总持仓" />
+        <div
+          className={Styles['stat-box']}
+          style={{ '--long-pct': `${longPct}%` } as React.CSSProperties}
+        >
+          <div className={Styles['s-head']}>
+            <InfoTooltip termKey="ONCHAIN_WHALE_TRACKER" label="实盘巨鲸多空持仓对比" />
+            <span className={Styles['seat-tag']}>{sum?.active_whale_count ?? 0} 席在仓</span>
           </div>
-          <div className={Styles['s-value']}>
-            <span className={Styles['c-long']}>多 {formatUsdCompact(sum?.long_total_usd ?? 0)}</span>
-            {' / '}
-            <span className={Styles['c-short']}>空 {formatUsdCompact(sum?.short_total_usd ?? 0)}</span>
+          <div className={Styles['pos-bar']}>
+            <div className={Styles['pos-bar-long']} />
           </div>
-          <div className={Styles['s-sub']}>共追踪 {sum?.active_whale_count ?? 0} 个活跃实名巨鲸席位</div>
+          <div className={Styles['s-foot']}>
+            <span className={Styles['c-long']}>
+              多 {formatUsdCompact(sum?.long_total_usd ?? 0)} ({longPct}%)
+            </span>
+            <span className={Styles['c-short']}>
+              空 {formatUsdCompact(sum?.short_total_usd ?? 0)} ({100 - longPct}%)
+            </span>
+          </div>
         </div>
 
         <div className={Styles['stat-box']}>
-          <div className={Styles['s-label']}>近 24h 巨鲸多空净调仓倾向</div>
+          <div className={Styles['s-head']}>
+            <span>近 24h 净调仓倾向</span>
+          </div>
           <div
             className={`${Styles['s-value']} ${
               (sum?.net_delta_24h_usd ?? 0) >= 0 ? Styles['c-long'] : Styles['c-short']
@@ -65,21 +78,22 @@ export const WhaleTrackerPage: React.FC = () => {
           >
             {formatUsdCompact(sum?.net_delta_24h_usd ?? 0, true)}
           </div>
-          <div className={Styles['s-sub']}>正值代表净加多/平空，负值代表净加空/减多</div>
         </div>
 
         <div className={Styles['stat-box']}>
-          <div className={Styles['s-label']}>高胜率聪明钱 (≥75%) 多头偏向比</div>
+          <div className={Styles['s-head']}>
+            <span>聪明钱 (胜率≥75%) 偏多度</span>
+          </div>
           <div className={`${Styles['s-value']} ${Styles['c-whale']}`}>
             {sum?.smart_money_long_pct ?? 50}% 偏多
           </div>
-          <div className={Styles['s-sub']}>仅统计历史波段胜率 ≥75% 顶级盈利地址</div>
         </div>
 
         <div className={Styles['stat-box']}>
-          <div className={Styles['s-label']}>24h 触发巨鲸调仓提醒次数</div>
-          <div className={Styles['s-value']}>{sum?.delta_events_24h ?? 0} 次异动</div>
-          <div className={Styles['s-sub']}>变动超阈值立即弹出右上角全局通知框</div>
+          <div className={Styles['s-head']}>
+            <span>24h 大额调仓异动</span>
+          </div>
+          <div className={Styles['s-value']}>{sum?.delta_events_24h ?? 0} 次</div>
         </div>
       </div>
 

@@ -13,7 +13,7 @@ export interface MetricTooltipEntry {
 export const METRIC_TOOLTIPS: Record<string, MetricTooltipEntry> = {
   PRICE_POSITION_PROFILE: {
     title: '分价位做多 vs 做空合约分布',
-    meaning: '直观展示在每一个具体价格台阶上，多头主力主动开了多少合约（右绿），空头主力主动开了多少合约（左红）。',
+    meaning: '直观展示在每一个具体价格台阶上，多头主力主动开了多少合约（右红），空头主力主动开了多少合约（左绿）。',
     source: '结合币安永续合约逐笔主动买卖方向与持仓量变化 (ΔOI) 4 象限归因按自适应价格档位累加。',
     guide: '下方某价位绿色极长而红色极短 = 多头重仓成本护盘区（回踩企稳做多）；上方某价位红色极长 = 空头重仓死守区（反弹遇阻做空）。',
   },

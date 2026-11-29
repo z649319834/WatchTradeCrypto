@@ -1,0 +1,30 @@
+{
+  "name": "watch-trade-crypto",
+  "version": "2.0.0",
+  "private": true,
+  "description": "WatchTradeCrypto · 全栈 Node.js + TypeScript 加密货币多空筹码与高准确率买卖点监控系统",
+  "scripts": {
+    "start": "./start.sh",
+    "start:open": "./start.sh --open",
+    "start:daemon": "./start.sh --daemon",
+    "stop": "./start.sh --stop",
+    "status": "./start.sh --status",
+    "dev": "./start.sh",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "typecheck": "npm run typecheck --prefix backend",
+    "test": "npm test --prefix backend"
+  },
+  "keywords": [
+    "crypto",
+    "trading",
+    "nodejs",
+    "typescript",
+    "okx",
+    "binance",
+    "hyperliquid",
+    "orderflow"
+  ],
+  "license": "ISC"
+}

@@ -22,6 +22,27 @@ interface SignalFeedTableProps {
 const ROW_HEIGHT = 44;
 const VIEWPORT_HEIGHT = 360;
 
+function getOutcomeBadge(sig: TradingSignalItem): { text: string; cls: string } {
+  const pnl = sig.outcome_pnl_pct;
+  const pnlStr = pnl !== undefined ? ` ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}%` : '';
+  switch (sig.outcome_status) {
+    case 'HIT_TP2':
+      return { text: `🎯 达TP2${pnlStr}`, cls: Styles['outcome-win'] };
+    case 'HIT_TP1':
+      return { text: `✅ 达TP1${pnlStr}`, cls: Styles['outcome-win'] };
+    case 'STOPPED_OUT':
+      return { text: `❌ 止损${pnlStr}`, cls: Styles['outcome-loss'] };
+    case 'IN_PROFIT':
+      if ((pnl ?? 0) >= 0) {
+        return { text: `🔴 浮盈${pnlStr}`, cls: Styles['outcome-win'] };
+      }
+      return { text: `🟢 浮亏${pnlStr}`, cls: Styles['outcome-loss'] };
+    case 'PENDING_ENTRY':
+    default:
+      return { text: '⏳ 待进场', cls: Styles['outcome-pending'] };
+  }
+}
+
 export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
   ({
     signals,
@@ -66,7 +87,7 @@ export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
             </button>
             <button
               type="button"
-              className={`${Styles['f-btn']} ${scope === 'CURRENT' ? Styles['f-btn-active'] : ''}`}
+              className={`${Styles['f-btn']} ${Styles['f-btn-sym']} ${scope === 'CURRENT' ? Styles['f-btn-active'] : ''}`}
               onClick={() => onScopeChange('CURRENT')}
             >
               仅看 {activeSymbol}
@@ -100,14 +121,14 @@ export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
               className={`${Styles['f-btn']} ${horizonFilter === 'LONG_TERM' ? Styles['f-btn-active'] : ''}`}
               onClick={() => onHorizonFilterChange('LONG_TERM')}
             >
-              🟢 仅长线(天)
+              📅 仅长线(天)
             </button>
             <button
               type="button"
               className={`${Styles['f-btn']} ${horizonFilter === 'SHORT_TERM' ? Styles['f-btn-active'] : ''}`}
               onClick={() => onHorizonFilterChange('SHORT_TERM')}
             >
-              🟡 仅短线(分钟)
+              ⚡ 仅短线(分钟)
             </button>
           </div>
         </div>
@@ -151,26 +172,28 @@ export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
         )}
 
         <div className={Styles['table-head']}>
-          <span>触发时间</span>
+          <span>触发时间 (UTC+8)</span>
           <span>币种</span>
           <span>等级/总分</span>
           <span>分析周期</span>
           <span>买卖方向</span>
           <span>建议建仓带</span>
-          <span>失效止损 / 目标TP2</span>
+          <span>失效止损 / 盈亏比</span>
+          <span>实盘结果追踪</span>
           <span>共振核心摘要</span>
         </div>
 
         <div className={Styles['viewport']} onScroll={onScroll}>
           {signals.length === 0 ? (
             <div className={Styles['empty-box']}>
-              当前过滤条件下暂无触发信号（系统坚持宁缺毋滥，满足共振分阈值后自动记录并播报音效）
+              当前过滤条件下暂无触发信号（系统启用趋势对齐与右侧扳机硬门控，宁缺毋滥，达标后自动记录并播报音效）
             </div>
           ) : (
             <div className={Styles['virtual-spacer']}>
               <div className={Styles['virtual-slice']}>
                 {visibleItems.map((sig) => {
                   const isLong = sig.direction === 'LONG';
+                  const outcome = getOutcomeBadge(sig);
                   return (
                     <div
                       key={sig.id}
@@ -182,7 +205,7 @@ export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
                       <span className={sig.grade === 'A' ? Styles['grade-a'] : Styles['grade-b']}>
                         {sig.grade === 'A' ? '⭐A级' : '📌B级'} {sig.total_score}
                       </span>
-                      <span>{sig.horizon === 'LONG_TERM' ? '🟢长线(天)' : '🟡短线(分)'}</span>
+                      <span>{sig.horizon === 'LONG_TERM' ? '📅长线(天)' : '⚡短线(分)'}</span>
                       <span className={isLong ? Styles['dir-long'] : Styles['dir-short']}>
                         {isLong ? '▲ 做多' : '▼ 做空'}
                       </span>
@@ -190,9 +213,16 @@ export const SignalFeedTable: React.FC<SignalFeedTableProps> = React.memo(
                         ${formatCryptoPrice(sig.entry_low)}~{formatCryptoPrice(sig.entry_high)}
                       </span>
                       <span className={Styles['mono']}>
-                        SL:${formatCryptoPrice(sig.stop_loss)} / {sig.risk_reward}R
+                        SL:${formatCryptoPrice(sig.stop_loss)} / {Number(sig.risk_reward || 0).toFixed(2)}R
                       </span>
-                      <span className={Styles['summary-ellipsis']}>{sig.summary}</span>
+                      <span>
+                        <span className={`${Styles['outcome-pill']} ${outcome.cls}`}>
+                          {outcome.text}
+                        </span>
+                      </span>
+                      <span className={Styles['summary-ellipsis']} title={sig.summary}>
+                        {sig.summary}
+                      </span>
                     </div>
                   );
                 })}

@@ -13,13 +13,16 @@
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
 
-  --color-long: #10b981;
-  --color-long-bg: rgba(16, 185, 129, 0.14);
-  --color-long-border: rgba(16, 185, 129, 0.42);
+  /* 红涨绿跌（做多/上涨为红，做空/下跌为绿） */
+  --color-long: #f43f5e;
+  --color-long-bg: rgba(244, 63, 94, 0.14);
+  --color-long-border: rgba(244, 63, 94, 0.42);
 
-  --color-short: #f43f5e;
-  --color-short-bg: rgba(244, 63, 94, 0.14);
-  --color-short-border: rgba(244, 63, 94, 0.42);
+  --color-short: #10b981;
+  --color-short-bg: rgba(16, 185, 129, 0.14);
+  --color-short-border: rgba(16, 185, 129, 0.42);
+
+  --color-online: #10b981;
 
   --color-whale: #a855f7;
   --color-whale-bg: rgba(168, 85, 247, 0.15);
@@ -61,6 +64,7 @@ body,
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 

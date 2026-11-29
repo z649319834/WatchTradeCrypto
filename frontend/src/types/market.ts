@@ -5,11 +5,15 @@
 export type MarketType = 'futures' | 'spot';
 export type HorizonType = 'LONG_TERM' | 'SHORT_TERM';
 export type RefreshIntervalOption = 0 | 250 | 3000 | 5000 | 15000 | 30000;
+export type PreferredExchangeOption = 'auto' | 'binance' | 'okx' | 'bitget';
+export type PriceChangeBasis = 'UTC8' | 'ROLLING24H';
 
 export interface SymbolTickerInfo {
   symbol: string;
   price: number;
   change_24h_pct: number;
+  change_rolling_24h_pct?: number;
+  open_utc8_price?: number;
   funding_rate: number;
   oi_change_pct: number;
 }
@@ -33,9 +37,20 @@ export interface SystemStatusResponse {
   symbols: string[];
   tickers: SymbolTickerInfo[];
   large_trade_thresholds: Record<string, number>;
-  connection_mode: 'LIVE_STREAM' | 'SANDBOX_FALLBACK' | 'INITIALIZING';
+  connection_mode: 'LIVE_STREAM' | 'RECONNECTING' | 'SANDBOX_FALLBACK' | 'INITIALIZING';
   ws_latency_ms: number;
+  active_exchange?: 'binance' | 'okx' | 'bitget';
+  preferred_exchange?: PreferredExchangeOption;
+  active_source_label?: string;
+  symbol_sources?: Record<string, string>;
   storage: StorageHealthInfo;
+  fault_guard?: {
+    supervised: boolean;
+    uptime_seconds: number;
+    restart_count: number;
+    last_restart_reason: string;
+    absorbed_faults: number;
+  };
 }
 
 export interface ClusteredTradeItem {
@@ -179,6 +194,13 @@ export interface DimensionBreakdown {
   wash_warning: string;
 }
 
+export type SignalOutcomeStatus =
+  | 'HIT_TP2'
+  | 'HIT_TP1'
+  | 'IN_PROFIT'
+  | 'PENDING_ENTRY'
+  | 'STOPPED_OUT';
+
 export interface TradingSignalItem {
   id: string;
   symbol: string;
@@ -196,6 +218,8 @@ export interface TradingSignalItem {
   summary: string;
   breakdown: DimensionBreakdown;
   created_at: number;
+  outcome_status?: SignalOutcomeStatus;
+  outcome_pnl_pct?: number;
 }
 
 export interface HorizonVerdictData {
@@ -204,6 +228,7 @@ export interface HorizonVerdictData {
   grade: 'A' | 'B' | 'WAIT';
   direction: 'LONG' | 'SHORT';
   action_label: string;
+  trend_label?: string;
   total_score: number;
   long_score: number;
   short_score: number;
