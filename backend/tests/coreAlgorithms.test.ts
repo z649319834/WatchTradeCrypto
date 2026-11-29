@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSymbolInput } from '../src/config/configManager.js';
+import { stitchLivePriceToBars } from '../src/collector/klineManager.js';
 import { PriceOracle } from '../src/collector/priceOracle.js';
 import { TradeClusterer, type ClusteredRawPrint } from '../src/collector/tradeClusterer.js';
 import { ResonanceDecisionEngine } from '../src/decision/resonanceEngine.js';
@@ -74,6 +75,11 @@ test('buildPositionProfile 应准确识别 POC 与 70% 价值区 (VAL ~ VAH)', (
   assert.ok(profile.val_price <= profile.poc_price);
   assert.ok(profile.vah_price >= profile.poc_price);
   assert.ok(profile.levels.length >= 2);
+
+  // 验证用户手动自定义步长 (例如指定步长为 500)
+  const customProfile = buildPositionProfile(buckets, 59550, [], 30, 500);
+  assert.equal(customProfile.bin_size, 500);
+  assert.ok(customProfile.levels.every((lv) => lv.price % 500 === 0));
 });
 
 test('computeDualCvdAndAbsorption 应识别现货逆势净买入吸筹背离', () => {
@@ -393,4 +399,32 @@ test('FaultGuard.isTransientRecoverableError 应准确区分瞬态网络抖动�
   const portErr = Object.assign(new Error('listen EADDRINUSE :::8000'), { code: 'EADDRINUSE' });
   assert.equal(isTransientRecoverableError(refErr), false);
   assert.equal(isTransientRecoverableError(portErr), false);
+});
+
+test('stitchLivePriceToBars 应将最新实时现价无缝锚定至末根 K 线防止滞后脱节', () => {
+  const nowMs = Date.now();
+  const alignedOpen = Math.floor(nowMs / 300_000) * 300_000;
+  const bars: KlineBar[] = [
+    {
+      symbol: 'BTCUSDT',
+      market_type: 'futures',
+      interval: '5m',
+      open_time: alignedOpen,
+      close_time: alignedOpen + 299_999,
+      open: 58900,
+      high: 58950,
+      low: 58820,
+      close: 58880,
+      volume: 120,
+      quote_volume: 7_000_000,
+      taker_buy_quote: 3_200_000,
+      is_closed: false,
+    },
+  ];
+
+  const stitched = stitchLivePriceToBars(bars, 'BTCUSDT', '5m', 58702.82);
+  const last = stitched[stitched.length - 1];
+  assert.equal(last.close, 58702.82);
+  assert.equal(last.low, 58702.82);
+  assert.equal(last.high, 58950);
 });

@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { collectorService } from '../collector/marketCollector.js';
+import { klineManager } from '../collector/klineManager.js';
 import { priceOracle } from '../collector/priceOracle.js';
 import { configManager } from '../config/configManager.js';
 import { resonanceEngine } from '../decision/resonanceEngine.js';
@@ -21,10 +22,15 @@ import type {
   ClusteredTradeEvent,
   HorizonType,
   KlineBar,
+  KlineInterval,
   PreferredExchangeMode,
   SignalOutcomeStatus,
   TradingSignalRecord,
 } from '../types/domain.js';
+
+type ChartModeParam = 'time' | KlineInterval;
+
+const VALID_CHART_MODES = new Set<string>(['time', '1m', '5m', '15m', '1h', '4h', '1d']);
 
 /**
  * 基于信号发出后的真实 K 线走势，动态回测验证每一条历史信号的实盘表现状态与浮盈亏
@@ -322,33 +328,76 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
 
   app.get<{
     Params: { symbol: string };
-    Querystring: { horizon?: string; target_bins?: string };
+    Querystring: { horizon?: string; interval?: string; target_bins?: string; bin_size?: string };
   }>('/api/analysis/:symbol', async (request) => {
     const sym = request.params.symbol.toUpperCase();
-    const horizon: HorizonType =
-      String(request.query.horizon || 'LONG_TERM').toUpperCase() === 'SHORT_TERM'
-        ? 'SHORT_TERM'
-        : 'LONG_TERM';
+    const rawInterval = String(request.query.interval || '').toLowerCase();
+
+    let horizon: HorizonType;
+    if (request.query.horizon) {
+      horizon =
+        String(request.query.horizon).toUpperCase() === 'SHORT_TERM'
+          ? 'SHORT_TERM'
+          : 'LONG_TERM';
+    } else if (['time', '1m', '5m', '15m'].includes(rawInterval)) {
+      horizon = 'SHORT_TERM';
+    } else {
+      horizon = 'LONG_TERM';
+    }
+
     const isLongTerm = horizon === 'LONG_TERM';
+    const chartMode: ChartModeParam = VALID_CHART_MODES.has(rawInterval)
+      ? (rawInterval as ChartModeParam)
+      : isLongTerm
+        ? '1h'
+        : '5m';
+
+    const klineInterval: KlineInterval = chartMode === 'time' ? '1m' : chartMode;
+    const limitByInterval: Record<KlineInterval, number> = {
+      '1m': 240,
+      '5m': 210,
+      '15m': 180,
+      '1h': 168,
+      '4h': 160,
+      '1d': 120,
+    };
+    const kLimit = limitByInterval[klineInterval];
     const targetBins = Math.min(90, Math.max(20, Number(request.query.target_bins || 48)));
+    const rawCustomBin = Number(request.query.bin_size || 0);
+    const customBinSize =
+      Number.isFinite(rawCustomBin) && rawCustomBin > 0 ? rawCustomBin : undefined;
 
-    const interval = isLongTerm ? '1h' : '5m';
-    const kLimit = isLongTerm ? 168 : 192;
     const nowMs = Date.now();
-    const sinceMs = nowMs - (isLongTerm ? 7 * 86400 * 1000 : 18 * 3600 * 1000);
+    const liveOraclePx = priceOracle.getPrice(sym);
+    const activeEx = collectorService.getExchangeForSymbol(sym);
 
-    const fKlines = marketRepo.getKlines(sym, interval, 'futures', kLimit);
-    const sKlines = marketRepo.getKlines(sym, interval, 'spot', kLimit);
+    const { futuresBars: fKlines, spotBars: sKlines } = await klineManager.getFreshKlines({
+      symbol: sym,
+      interval: klineInterval,
+      limit: kLimit,
+      preferredExchange: activeEx,
+      livePrice: liveOraclePx,
+    });
+
     const curPrice =
-      priceOracle.getPrice(sym) || (fKlines.length ? Number(fKlines[fKlines.length - 1].close) : 0);
+      liveOraclePx || (fKlines.length ? Number(fKlines[fKlines.length - 1].close) : 0);
+
+    const cutoff7dMs = nowMs - 7 * 86400 * 1000;
+    const sinceMs = isLongTerm ? cutoff7dMs : nowMs - 18 * 3600 * 1000;
 
     let rawBuckets = marketRepo.queryPriceBuckets(sym, sinceMs);
     if (!rawBuckets.length && !isLongTerm) {
-      rawBuckets = marketRepo.queryPriceBuckets(sym, nowMs - 7 * 86400 * 1000);
+      rawBuckets = marketRepo.queryPriceBuckets(sym, cutoff7dMs);
     }
 
     const micro = orderbookRegistry.getTracker(sym).getMicrostructureSnapshot();
-    const profile = buildPositionProfile(rawBuckets, curPrice, micro.active_walls, targetBins);
+    const profile = buildPositionProfile(
+      rawBuckets,
+      curPrice,
+      micro.active_walls,
+      targetBins,
+      customBinSize
+    );
     const dualCvd = computeDualCvdAndAbsorption(fKlines, sKlines);
     const whales = marketRepo.getWhalePositions(sym);
     const signals = marketRepo.getSignals({ symbol: sym, horizon, limit: 30 });
@@ -382,7 +431,8 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     return {
       symbol: sym,
       horizon,
-      interval,
+      chart_mode: chartMode,
+      interval: klineInterval,
       current_price: curPrice,
       klines: fKlines.map((k) => ({
         time: Math.floor(Number(k.open_time) / 1000),

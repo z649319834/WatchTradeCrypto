@@ -3,6 +3,7 @@
  * 统一处理超时、JSON 解析与错误提示信息提取
  */
 import type {
+  ChartTimeframeOption,
   HorizonType,
   PositionAnalysisResponse,
   PreferredExchangeOption,
@@ -93,11 +94,28 @@ export const apiClient = {
     );
   },
 
-  /** 获取 Tab 2: 多空筹码分析页数据 */
-  getPositionAnalysis: (symbol: string, horizon: HorizonType, targetBins = 48) =>
-    requestJson<PositionAnalysisResponse>(
-      `/api/analysis/${encodeURIComponent(symbol)}?horizon=${horizon}&target_bins=${targetBins}`
-    ),
+  /** 获取 Tab 2: 多空筹码分析页数据（支持分时、多周期 K 线及自定义筹码步长） */
+  getPositionAnalysis: (
+    symbol: string,
+    horizon: HorizonType,
+    targetBins = 48,
+    interval?: ChartTimeframeOption,
+    binSize?: number | null
+  ) => {
+    const qs = new URLSearchParams({
+      horizon,
+      target_bins: String(targetBins),
+    });
+    if (interval) {
+      qs.set('interval', interval);
+    }
+    if (binSize && Number.isFinite(binSize) && binSize > 0) {
+      qs.set('bin_size', String(binSize));
+    }
+    return requestJson<PositionAnalysisResponse>(
+      `/api/analysis/${encodeURIComponent(symbol)}?${qs.toString()}`
+    );
+  },
 
   /** 获取 Tab 3: 巨鲸动向监控页数据 */
   getWhaleTracker: (symbol?: string, address?: string) => {

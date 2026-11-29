@@ -95,6 +95,49 @@ export class MarketRepository {
     return rows.reverse();
   }
 
+  /**
+   * 原子替换某币种单周期的 K 线序列，防止切换交易所时不同源 K 线时间戳错位或毛刺混杂
+   */
+  public replaceIntervalKlines(
+    symbol: string,
+    marketType: MarketType,
+    interval: string,
+    bars: KlineBar[]
+  ): void {
+    if (!bars.length) return;
+    const sym = symbol.toUpperCase();
+    const delStmt = this.db.prepare(
+      'DELETE FROM klines WHERE symbol = ? AND market_type = ? AND interval = ?'
+    );
+    const insStmt = this.db.prepare(`
+      INSERT OR REPLACE INTO klines (
+        symbol, market_type, interval, open_time, close_time,
+        open, high, low, close, volume, quote_volume, taker_buy_quote
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const tx = this.db.transaction((items: KlineBar[]) => {
+      delStmt.run(sym, marketType, interval);
+      for (const b of items) {
+        insStmt.run(
+          sym,
+          marketType,
+          interval,
+          b.open_time,
+          b.close_time,
+          b.open,
+          b.high,
+          b.low,
+          b.close,
+          b.volume,
+          b.quote_volume,
+          b.taker_buy_quote
+        );
+      }
+    });
+    tx(bars);
+  }
+
   public clearSymbolPriceBuckets(symbol: string): void {
     this.db
       .prepare('DELETE FROM price_buckets_hourly WHERE symbol = ?')

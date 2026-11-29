@@ -1,9 +1,11 @@
 /**
- * 顶部极简跑马灯滚动播报栏 (GlobalToastContainer)
- * 仅展示精炼短标题（如“🟢 BTC现货大额买入”、“🐋 BTC巨鲸加仓空单”），
- * 具体金额与点位收纳进鼠标悬停提示 (title) 中，视觉清爽一眼可读。
+ * 顶部实时异动播报栏 (GlobalToastContainer)
+ * 特性：
+ * 1. 取消循环跑马灯动画，始终按时间倒序静态展示最新实时异动（最新一条固定置顶在最左侧）；
+ * 2. 超出容量自动淘汰旧数据、直接替换为最新数据；无实时异动时保持空白清爽；
+ * 3. 点击任意异动胶囊自动切换至对应币种并直达详情页面。
  */
-import React, { useMemo } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGlobalAlerts } from '../../../context/GlobalAlertContext';
 import { useGlobalSettings } from '../../../context/GlobalSettingsContext';
@@ -16,23 +18,6 @@ export const GlobalToastContainer: React.FC = () => {
   const { alertPrefs, updateAlertPrefs, setActiveSymbol } = useGlobalSettings();
   const navigate = useNavigate();
 
-  const displayItems = useMemo<GlobalAlertNotification[]>(() => {
-    if (activeToasts.length > 0) return activeToasts;
-    return [
-      {
-        id: 'idle_live_monitor',
-        category: 'RESONANCE_SIGNAL',
-        symbol: '',
-        title: '📡 实盘异动实时监听中',
-        detail: '大额买入卖出、强平爆仓、巨鲸调仓与共振信号触发时自动播报',
-        accent: 'gold',
-        targetRoute: '/trade-flow',
-        count: 1,
-        timestamp: Date.now(),
-      },
-    ];
-  }, [activeToasts]);
-
   if (!alertPrefs.toastEnabled) return null;
 
   const handleItemClick = (item: GlobalAlertNotification) => {
@@ -42,52 +27,43 @@ export const GlobalToastContainer: React.FC = () => {
     navigate(item.targetRoute);
   };
 
-  // 若条目较少则重复填充至足够宽度，保证横向循环衔接自然不空旷
-  const repeatFactor = displayItems.length < 4 ? 4 : 2;
-  const loopTrack: GlobalAlertNotification[] = [];
-  for (let i = 0; i < repeatFactor; i++) {
-    loopTrack.push(...displayItems);
-  }
-  const durationSec = Math.max(18, loopTrack.length * 2.8);
-
   return (
-    <div
-      className={Styles['marquee-bar-root']}
-      style={{ '--marquee-duration': `${durationSec}s` } as React.CSSProperties}
-    >
+    <div className={Styles['broadcast-bar-root']}>
       <div className={Styles['left-badge']}>
-        <span className={Styles['pulse-dot']} />
-        <span>异动播报</span>
+        <span
+          className={`${Styles['pulse-dot']} ${
+            activeToasts.length === 0 ? Styles['pulse-dot-idle'] : ''
+          }`}
+        />
+        <span>实时播报</span>
       </div>
 
-      <div className={Styles['marquee-viewport']}>
-        <div className={Styles['marquee-track']}>
-          {loopTrack.map((item, idx) => {
-            const accentCls =
-              item.accent === 'whale'
-                ? Styles['tag-whale']
-                : item.accent === 'long'
-                  ? Styles['tag-long']
-                  : item.accent === 'short'
-                    ? Styles['tag-short']
-                    : Styles['tag-gold'];
-            const hoverTip = item.symbol
-              ? `${item.title} · ${item.detail} (${formatTimeHms(item.timestamp)} 点击查看)`
-              : item.detail;
-            return (
-              <button
-                key={`${item.id}_${idx}`}
-                type="button"
-                title={hoverTip}
-                className={Styles['marquee-item']}
-                onClick={() => handleItemClick(item)}
-              >
-                <span className={`${Styles['item-badge']} ${accentCls}`}>{item.title}</span>
-                {item.count > 1 && <span className={Styles['merge-count']}>×{item.count}</span>}
-              </button>
-            );
-          })}
-        </div>
+      <div className={Styles['broadcast-viewport']}>
+        {activeToasts.map((item, idx) => {
+          const accentCls =
+            item.accent === 'whale'
+              ? Styles['tag-whale']
+              : item.accent === 'long'
+                ? Styles['tag-long']
+                : item.accent === 'short'
+                  ? Styles['tag-short']
+                  : Styles['tag-gold'];
+          const timeStr = formatTimeHms(item.timestamp);
+          const hoverTip = `${item.title} · ${item.detail} (${timeStr} 点击查看)`;
+          return (
+            <button
+              key={`${item.id}_${item.timestamp}`}
+              type="button"
+              title={hoverTip}
+              className={`${Styles['broadcast-item']} ${idx === 0 ? Styles['broadcast-item-latest'] : ''}`}
+              onClick={() => handleItemClick(item)}
+            >
+              <span className={Styles['item-time']}>{timeStr}</span>
+              <span className={`${Styles['item-badge']} ${accentCls}`}>{item.title}</span>
+              {item.count > 1 && <span className={Styles['merge-count']}>×{item.count}</span>}
+            </button>
+          );
+        })}
       </div>
 
       <div className={Styles['right-actions']}>
@@ -95,7 +71,7 @@ export const GlobalToastContainer: React.FC = () => {
           <button
             type="button"
             className={Styles['bar-btn']}
-            title="清空当前播报"
+            title="清空当前实时播报"
             onClick={clearAllToasts}
           >
             清空

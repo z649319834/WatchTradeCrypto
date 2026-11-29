@@ -18,12 +18,16 @@ export function buildPositionProfile(
   rawBuckets: AggregatedPriceBucket[],
   currentPrice: number,
   activeWalls: OrderbookWallState[],
-  targetBins = 50
+  targetBins = 50,
+  customBinSize?: number
 ): PositionProfileData {
   const vaPct = Number(configManager.getConfig().microstructure.value_area_pct || 0.7);
 
   if (!rawBuckets.length || currentPrice <= 0) {
-    const fallbackBin = computeAdaptiveBinSize(Math.max(currentPrice, 100), 0, targetBins);
+    const fallbackBin =
+      customBinSize && Number.isFinite(customBinSize) && customBinSize > 0
+        ? customBinSize
+        : computeAdaptiveBinSize(Math.max(currentPrice, 100), 0, targetBins);
     return {
       bin_size: fallbackBin,
       poc_price: currentPrice,
@@ -49,7 +53,17 @@ export function buildPositionProfile(
   const minP = validPrices.length ? Math.min(...validPrices) : currentPrice * 0.96;
   const maxP = validPrices.length ? Math.max(...validPrices) : currentPrice * 1.04;
   const span = Math.max(maxP - minP, currentPrice * 0.015);
-  const binSize = computeAdaptiveBinSize(currentPrice, span, targetBins);
+
+  let binSize: number;
+  if (customBinSize && Number.isFinite(customBinSize) && customBinSize > 0) {
+    // 安全边界保护：限制最大分档行数不超过 ~240 档，防止用户输入过小步长导致前端渲染卡顿
+    const minSafeBin = Math.max(span / 240, currentPrice * 0.00005);
+    const maxSafeBin = Math.max(span, currentPrice * 0.15);
+    const clamped = Math.min(maxSafeBin, Math.max(minSafeBin, customBinSize));
+    binSize = clamped < 1 ? Number(clamped.toFixed(6)) : Number(clamped.toFixed(2));
+  } else {
+    binSize = computeAdaptiveBinSize(currentPrice, span, targetBins);
+  }
 
   interface BucketCell {
     long_open_usd: number;

@@ -211,7 +211,8 @@ export class DatabaseManager {
   public purgeExpiredData(retentionDays = 7): Record<string, number> {
     const nowMs = Date.now();
     const cutoff7dMs = nowMs - retentionDays * 86400 * 1000;
-    const cutoff30dMs = nowMs - 30 * 86400 * 1000;
+    const cutoff35dMs = nowMs - 35 * 86400 * 1000;
+    const cutoff180dMs = nowMs - 180 * 86400 * 1000;
 
     const deletedCounts: Record<string, number> = {};
     const purgeTx = this.db.transaction(() => {
@@ -221,9 +222,9 @@ export class DatabaseManager {
 
       deletedCounts.klines = this.db
         .prepare(
-          "DELETE FROM klines WHERE (interval != '1d' AND open_time < ?) OR (interval = '1d' AND open_time < ?)"
+          "DELETE FROM klines WHERE (interval NOT IN ('4h', '1d') AND open_time < ?) OR (interval = '4h' AND open_time < ?) OR (interval = '1d' AND open_time < ?)"
         )
-        .run(cutoff7dMs, cutoff30dMs).changes;
+        .run(cutoff7dMs, cutoff35dMs, cutoff180dMs).changes;
 
       deletedCounts.significant_trades = this.db
         .prepare('DELETE FROM significant_trades WHERE timestamp < ?')

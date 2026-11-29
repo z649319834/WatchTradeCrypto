@@ -34,10 +34,12 @@ export interface ClusteredTradeEvent {
   timestamp: number;
 }
 
+export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+
 export interface KlineBar {
   symbol: string;
   market_type: MarketType;
-  interval: '1m' | '5m' | '1h' | '1d';
+  interval: KlineInterval;
   open_time: number;
   close_time: number;
   open: number;

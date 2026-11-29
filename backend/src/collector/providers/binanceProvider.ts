@@ -223,9 +223,10 @@ export class BinanceProvider implements ExchangeProvider {
       const ws = createOutboundWebSocket(url);
       futuresWs = ws;
 
+      let receivedValidFrame = false;
+
       ws.on('open', () => {
-        futFailures = 0;
-        handlers.onConnectionStatusChange(true);
+        // 仅建立 TCP 握手不立即清零失败计数，须收到首帧真实合约行情才确认流健康（防防火墙握手后秒断死循环）
       });
 
       ws.on('message', (buf) => {
@@ -233,6 +234,11 @@ export class BinanceProvider implements ExchangeProvider {
           const payload = JSON.parse(buf.toString()) as { data?: Record<string, any> };
           const data = payload.data;
           if (!data) return;
+          if (!receivedValidFrame) {
+            receivedValidFrame = true;
+            futFailures = 0;
+            handlers.onConnectionStatusChange(true);
+          }
           const evt = data.e;
           const nowMs = Date.now();
 

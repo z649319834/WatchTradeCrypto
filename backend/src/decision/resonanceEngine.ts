@@ -42,7 +42,7 @@ type SignalListener = (signal: TradingSignalRecord) => void;
 export class ResonanceDecisionEngine {
   private lastEmittedMap = new Map<
     string,
-    { timeMs: number; price: number; direction: 'LONG' | 'SHORT' }
+    { timeMs: number; price: number; direction: 'LONG' | 'SHORT'; grade: 'A' | 'B' }
   >();
   private listeners: SignalListener[] = [];
 
@@ -263,24 +263,48 @@ export class ResonanceDecisionEngine {
         ? `[${horizonCn}·${trend.summary_label}] 多空比 ${longScore}:${shortScore}，当前观望为主；若回踩/反抽 ${eLowStr}~${eHighStr} 出现右侧确认可关注${dirCn}。`
         : `[${horizonCn}·${trend.summary_label}] 共振得分 ${chosenScore}/100 (净胜 ${scoreGap}分)，建议${dirCn}；建仓带 ${eLowStr}~${eHighStr}，止损 ${slStr}，目标 ${tp1Str}/${tp2Str} (${rrRatio.toFixed(2)}R)。`;
 
-    // 仅在后台巡检允许持久化时写入，且增加同价位邻域防重（2小时内同方向价差 <0.75 ATR 不重复刷信号）
+    // 仅在后台巡检允许持久化时写入：支持跨重启状态恢复，并拉大同方向同波段去重间距，严控无效重复信号刷屏
     if (autoPersistSignal && (grade === 'A' || grade === 'B')) {
       const nowMs = Date.now();
       const cdKey = `${sym}:${horizon}`;
-      const prev = this.lastEmittedMap.get(cdKey);
+      let prev = this.lastEmittedMap.get(cdKey);
 
-      const cooldownOk = !prev || nowMs - prev.timeMs >= cooldownSec * 1000;
+      // 服务重启后首次评估时从数据库恢复最近一条信号记忆，防止重启瞬间重复打点
+      if (!prev) {
+        const latestDbSig = marketRepo.getSignals({ symbol: sym, horizon, limit: 1 })[0];
+        if (latestDbSig) {
+          prev = {
+            timeMs: latestDbSig.created_at,
+            price: latestDbSig.trigger_price,
+            direction: latestDbSig.direction,
+            grade: latestDbSig.grade,
+          };
+          this.lastEmittedMap.set(cdKey, prev);
+        }
+      }
+
+      const minCooldownMs =
+        horizon === 'LONG_TERM'
+          ? Math.max(3600_000, cooldownSec * 1000)
+          : Math.max(1800_000, cooldownSec * 1000);
+      const sameDirWindowMs = horizon === 'LONG_TERM' ? 12 * 3600_000 : 3 * 3600_000;
+      const minAtrMove = horizon === 'LONG_TERM' ? 1.5 : 1.35;
+
+      const cooldownOk = !prev || nowMs - prev.timeMs >= minCooldownMs;
+      const upgradedToA = Boolean(prev && prev.grade === 'B' && grade === 'A');
       const distinctMoveOk =
         !prev ||
         prev.direction !== chosenDir ||
-        nowMs - prev.timeMs >= 2 * 3600_000 ||
-        Math.abs(currentPrice - prev.price) >= atr * 0.75;
+        upgradedToA ||
+        nowMs - prev.timeMs >= sameDirWindowMs ||
+        Math.abs(currentPrice - prev.price) >= atr * minAtrMove;
 
       if (cooldownOk && distinctMoveOk) {
         this.lastEmittedMap.set(cdKey, {
           timeMs: nowMs,
           price: currentPrice,
           direction: chosenDir,
+          grade,
         });
 
         const sigRecord: TradingSignalRecord = {

@@ -361,9 +361,9 @@ export const AppHeader: React.FC = () => {
                   <div className={Styles['section-card']}>
                     <div className={Styles['section-header-row']}>
                       <div>
-                        <div className={Styles['section-title']}>📢 顶部滚动通知播报栏</div>
+                        <div className={Styles['section-title']}>📢 顶部实时异动播报栏</div>
                         <div className={Styles['section-desc']}>
-                          导航栏下方单行无缝轮播异动要闻，悬停暂停、点击直达
+                          导航栏下方静态置顶展示最新异动，超出自动替换旧数据，无异动留空
                         </div>
                       </div>
                       <label className={Styles['switch-toggle']}>

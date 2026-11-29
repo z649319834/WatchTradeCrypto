@@ -27,6 +27,7 @@ import type {
   TradeActionType,
 } from '../types/domain.js';
 import { getBeijingMidnightMs, priceOracle } from './priceOracle.js';
+import { klineManager } from './klineManager.js';
 import { BinanceProvider } from './providers/binanceProvider.js';
 import { BitgetProvider } from './providers/bitgetProvider.js';
 import { OkxProvider } from './providers/okxProvider.js';
@@ -75,7 +76,9 @@ export class MarketCollectorService {
   private oracleTimer: NodeJS.Timeout | null = null;
   private signalTimer: NodeJS.Timeout | null = null;
   private watchdogTimer: NodeJS.Timeout | null = null;
+  private klineSyncTimer: NodeJS.Timeout | null = null;
   private lastTickerBroadcastMs = new Map<string, number>();
+  private lastFuturesActivityMs = new Map<string, number>();
 
   private readonly clusterer: TradeClusterer;
 
@@ -265,6 +268,14 @@ export class MarketCollectorService {
       });
     }, 15_000);
     this.watchdogTimer.unref();
+
+    // 每 45 秒主动同步一次监控币种的 5m 与 1h 核心 K 线，确保电脑合盖休眠唤醒或切换网络后零缺口
+    this.klineSyncTimer = setInterval(() => {
+      this.syncCoreKlinesOnce().catch((err) => {
+        console.warn('[MarketCollector] 定时同步核心 K 线异常:', err);
+      });
+    }, 45_000);
+    this.klineSyncTimer.unref();
   }
 
   public async stop(): Promise<void> {
@@ -276,6 +287,7 @@ export class MarketCollectorService {
       this.oracleTimer,
       this.signalTimer,
       this.watchdogTimer,
+      this.klineSyncTimer,
     ]) {
       if (timer) clearInterval(timer);
     }
@@ -291,9 +303,32 @@ export class MarketCollectorService {
     this.activeStreams.clear();
   }
 
-  /**
-   * 校验新增币种在可用交易所中是否真实存在，并确定其绑定的数据源
-   */
+  public getExchangeForSymbol(symbol: string): ExchangeId {
+    return this.symbolProviderMap.get(symbol.toUpperCase()) ?? this.primaryExchangeId;
+  }
+
+  private async syncCoreKlinesOnce(): Promise<void> {
+    for (const sym of configManager.getSymbols()) {
+      const ex = this.getExchangeForSymbol(sym);
+      const livePx = priceOracle.getPrice(sym);
+      await Promise.allSettled([
+        klineManager.getFreshKlines({
+          symbol: sym,
+          interval: '5m',
+          limit: 200,
+          preferredExchange: ex,
+          livePrice: livePx,
+        }),
+        klineManager.getFreshKlines({
+          symbol: sym,
+          interval: '1h',
+          limit: 168,
+          preferredExchange: ex,
+          livePrice: livePx,
+        }),
+      ]);
+    }
+  }
   public async resolveProviderForSymbol(symbol: string): Promise<ExchangeId | null> {
     const sym = symbol.toUpperCase();
     const candidates: ExchangeId[] = [
@@ -466,6 +501,9 @@ export class MarketCollectorService {
           if (!priceOracle.validateAndUpdatePrice(tick.symbol, tick.price)) {
             return;
           }
+          if (tick.marketType === 'futures') {
+            this.lastFuturesActivityMs.set(tick.symbol, Date.now());
+          }
           if (tick.isLiquidation) {
             this.recordClusteredTrade(
               tick.symbol,
@@ -498,6 +536,7 @@ export class MarketCollectorService {
             tk.openUtc8Price
           );
           if (!accepted) return;
+          this.lastFuturesActivityMs.set(tk.symbol, Date.now());
 
           const now = Date.now();
           const prevBroadcast = this.lastTickerBroadcastMs.get(tk.symbol) ?? 0;
@@ -521,6 +560,9 @@ export class MarketCollectorService {
             .updateFromDepthSnapshot(depth.bids, depth.asks, depth.updateId ?? 0);
         },
         onKline: (bar: KlineBar) => {
+          if (bar.market_type === 'futures') {
+            this.lastFuturesActivityMs.set(bar.symbol, Date.now());
+          }
           marketRepo.upsertKlines([bar]);
         },
         onLatencySample: (ms) => {
@@ -576,22 +618,20 @@ export class MarketCollectorService {
     const symbols = configManager.getSymbols();
     if (!symbols.length) return;
     const now = Date.now();
-    const allStale = symbols.every((s) => {
-      const lastTs = priceOracle.lastUpdateMs.get(s) ?? 0;
-      return now - lastTs > 25_000;
+    // 专门检测合约实时流心跳（防止仅现货镜像存活而合约主 WS 假死导致 K 线/深度断更）
+    const allFuturesStale = symbols.every((s) => {
+      const lastTs = this.lastFuturesActivityMs.get(s) ?? 0;
+      return now - lastTs > 22_000;
     });
 
-    if (allStale) {
-      console.warn('[MarketCollector] 检测到主行情流超过 25s 无更新，执行健康重探测...');
-      const prevPrimary = this.primaryExchangeId;
-      const nextPrimary = await this.selectBestPrimaryExchange();
-      if (nextPrimary !== prevPrimary) {
-        for (const sym of symbols) {
-          this.symbolProviderMap.set(sym, nextPrimary);
-        }
-      }
+    if (allFuturesStale) {
+      console.warn(
+        `[MarketCollector] 检测到当前主源 (${this.primaryExchangeId.toUpperCase()}) 合约流超过 22s 无有效数据，触发热故障转移与 K 线补齐...`
+      );
+      klineManager.invalidateSymbol();
+      await this.failoverExchange(this.primaryExchangeId);
       await priceOracle.refreshCrossExchangeReference(symbols);
-      await this.rebuildRealtimeStreams();
+      await this.syncCoreKlinesOnce();
     }
   }
 

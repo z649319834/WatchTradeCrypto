@@ -137,7 +137,7 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (seeds.length > 0) {
           seeds.sort((a, b) => b.timestamp - a.timestamp);
           const topSeeds = seeds.slice(0, 8);
-          setActiveToasts((prev) => (prev.length > 0 ? prev : topSeeds));
+          // 仅预载至控制面板历史记录中；顶部实时播报栏默认留空，只展示打开页面后新触发的实时异动
           setAlertHistory((prev) => (prev.length > 0 ? prev : topSeeds));
         }
       } catch {
@@ -194,16 +194,17 @@ export const GlobalAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
               incoming.timestamp - item.timestamp <= 3000
           );
           if (existingIdx >= 0) {
-            const updated = [...prev];
-            const target = updated[existingIdx];
-            updated[existingIdx] = {
+            const target = prev[existingIdx];
+            const mergedItem: GlobalAlertNotification = {
               ...incoming,
               id: target.id,
               count: target.count + 1,
             };
-            return updated;
+            const rest = prev.filter((_, idx) => idx !== existingIdx);
+            return [mergedItem, ...rest].slice(0, 6);
           }
-          return [incoming, ...prev].slice(0, 10);
+          // 始终将最新消息置顶在最左侧，最多保留 6 条，超出直接淘汰旧记录
+          return [incoming, ...prev].slice(0, 6);
         });
       }
 

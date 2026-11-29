@@ -4,6 +4,7 @@
 
 export type MarketType = 'futures' | 'spot';
 export type HorizonType = 'LONG_TERM' | 'SHORT_TERM';
+export type ChartTimeframeOption = 'time' | '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
 export type RefreshIntervalOption = 0 | 250 | 3000 | 5000 | 15000 | 30000;
 export type PreferredExchangeOption = 'auto' | 'binance' | 'okx' | 'bitget';
 export type PriceChangeBasis = 'UTC8' | 'ROLLING24H';
@@ -250,6 +251,7 @@ export interface HorizonVerdictData {
 export interface PositionAnalysisResponse {
   symbol: string;
   horizon: HorizonType;
+  chart_mode?: ChartTimeframeOption;
   interval: string;
   current_price: number;
   klines: KlineChartPoint[];
