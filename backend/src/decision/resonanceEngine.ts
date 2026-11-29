@@ -23,10 +23,13 @@ import type {
 } from '../types/domain.js';
 
 function roundPriceLike(val: number, refPrice: number): number {
-  if (refPrice >= 1000) return Number(val.toFixed(2));
-  if (refPrice >= 10) return Number(val.toFixed(3));
-  if (refPrice >= 1) return Number(val.toFixed(4));
+  if (refPrice >= 0.01) return Number(val.toFixed(2));
   return Number(val.toFixed(6));
+}
+
+function formatPriceFixed(val: number, refPrice: number): string {
+  if (!Number.isFinite(val)) return '--';
+  return refPrice >= 0.01 ? val.toFixed(2) : val.toFixed(6);
 }
 
 export interface DerivativesContext {
@@ -250,10 +253,15 @@ export class ResonanceDecisionEngine {
 
     const horizonCn = horizon === 'LONG_TERM' ? '7天波段' : '日内短线';
     const dirCn = chosenDir === 'LONG' ? '做多' : '做空';
+    const eLowStr = formatPriceFixed(entryLow, currentPrice);
+    const eHighStr = formatPriceFixed(entryHigh, currentPrice);
+    const slStr = formatPriceFixed(stopLoss, currentPrice);
+    const tp1Str = formatPriceFixed(tp1, currentPrice);
+    const tp2Str = formatPriceFixed(tp2, currentPrice);
     const summary =
       grade === 'WAIT'
-        ? `[${horizonCn}·${trend.summary_label}] 多空比 ${longScore}:${shortScore}，当前观望为主；若回踩/反抽 ${entryLow}~${entryHigh} 出现右侧确认可关注${dirCn}。`
-        : `[${horizonCn}·${trend.summary_label}] 共振得分 ${chosenScore}/100 (净胜 ${scoreGap}分)，建议${dirCn}；建仓带 ${entryLow}~${entryHigh}，止损 ${stopLoss}，目标 ${tp1}/${tp2} (${rrRatio}R)。`;
+        ? `[${horizonCn}·${trend.summary_label}] 多空比 ${longScore}:${shortScore}，当前观望为主；若回踩/反抽 ${eLowStr}~${eHighStr} 出现右侧确认可关注${dirCn}。`
+        : `[${horizonCn}·${trend.summary_label}] 共振得分 ${chosenScore}/100 (净胜 ${scoreGap}分)，建议${dirCn}；建仓带 ${eLowStr}~${eHighStr}，止损 ${slStr}，目标 ${tp1Str}/${tp2Str} (${rrRatio.toFixed(2)}R)。`;
 
     // 仅在后台巡检允许持久化时写入，且增加同价位邻域防重（2小时内同方向价差 <0.75 ATR 不重复刷信号）
     if (autoPersistSignal && (grade === 'A' || grade === 'B')) {
@@ -375,6 +383,9 @@ export class ResonanceDecisionEngine {
     // ==================== 维度 1：趋势结构 × 价值区阵地分 (0 ~ 25) ====================
     let locScore = 11;
     let locReason = '';
+    const valStr = formatPriceFixed(valP, price);
+    const vahStr = formatPriceFixed(vahP, price);
+    const pocStr = formatPriceFixed(pocP, price);
 
     if (isLong) {
       if (trend.regime === 'BULL_TREND') {
@@ -383,10 +394,10 @@ export class ResonanceDecisionEngine {
           locReason = `多头趋势但 RSI(${trend.rsi14}) 短线超买，追涨性价比下降`;
         } else if (brokenAboveVah) {
           locScore = 21;
-          locReason = `均线多头排列且有效站上 VAH (${vahP})，回踩上轨顺势看多`;
+          locReason = `均线多头排列且有效站上 VAH (${vahStr})，回踩上轨顺势看多`;
         } else if (posInVa <= 0.55) {
           locScore = 24;
-          locReason = `多头上升趋势回踩筹码支撑区 (${valP}~${pocP})，顺势低吸良机`;
+          locReason = `多头上升趋势回踩筹码支撑区 (${valStr}~${pocStr})，顺势低吸良机`;
         } else {
           locScore = 17;
           locReason = `处于多头均线推进通道 (EMA20 斜率 +${trend.ema20_slope_pct}%)`;
@@ -401,7 +412,7 @@ export class ResonanceDecisionEngine {
             locReason = `空头破位超卖 (RSI ${trend.rsi14}) 后收出右侧止跌信号，博弈短反抽`;
           } else {
             locScore = 4;
-            locReason = `现价已跌破 VAL (${valP}) 且均线空头向下，严禁盲目逆势接飞刀`;
+            locReason = `现价已跌破 VAL (${valStr}) 且均线空头向下，严禁盲目逆势接飞刀`;
           }
         } else {
           locScore = 7;
@@ -411,21 +422,21 @@ export class ResonanceDecisionEngine {
         // RANGE_CHOP 箱体震荡
         if (posInVa >= -0.08 && posInVa <= 0.22) {
           locScore = 22;
-          locReason = `箱体震荡回踩下轨 VAL (${valP}) 筹码支撑区`;
+          locReason = `箱体震荡回踩下轨 VAL (${valStr}) 筹码支撑区`;
         } else if (posInVa < -0.08) {
           locScore = trend.last_closed_bull_confirm ? 19 : 9;
           locReason = trend.last_closed_bull_confirm
-            ? `刺穿 VAL (${valP}) 后已收阳线企稳，假跌破回归概率高`
-            : `跌出 VAL (${valP}) 下方尚未收出止跌确认K线`;
+            ? `刺穿 VAL (${valStr}) 后已收阳线企稳，假跌破回归概率高`
+            : `跌出 VAL (${valStr}) 下方尚未收出止跌确认K线`;
         } else if (posInVa <= 0.45) {
           locScore = 16;
-          locReason = `位于筹码核心 POC (${pocP}) 下方折价带`;
+          locReason = `位于筹码核心 POC (${pocStr}) 下方折价带`;
         } else if (posInVa <= 0.72) {
           locScore = 10;
           locReason = `处于箱体中部均衡争夺带`;
         } else {
           locScore = 5;
-          locReason = `逼近箱体上轨 VAH (${vahP}) 压制带，不宜追多`;
+          locReason = `逼近箱体上轨 VAH (${vahStr}) 压制带，不宜追多`;
         }
       }
     } else {
@@ -436,10 +447,10 @@ export class ResonanceDecisionEngine {
           locReason = `空头趋势但 RSI(${trend.rsi14}) 深度超卖，防范空头回补反抽，宜等反弹`;
         } else if (brokenBelowVal) {
           locScore = 21;
-          locReason = `有效跌破价值区下轨 VAL (${valP}) 形成空头破位，反抽阻力顺势看空`;
+          locReason = `有效跌破价值区下轨 VAL (${valStr}) 形成空头破位，反抽阻力顺势看空`;
         } else if (posInVa >= 0.42) {
           locScore = 24;
-          locReason = `空头下行趋势反抽 POC/VAH (${pocP}~${vahP}) 压制带，顺势高空优选位`;
+          locReason = `空头下行趋势反抽 POC/VAH (${pocStr}~${vahStr}) 压制带，顺势高空优选位`;
         } else {
           locScore = 17;
           locReason = `处于空头均线压制通道 (EMA20 斜率 ${trend.ema20_slope_pct}%)`;
@@ -454,7 +465,7 @@ export class ResonanceDecisionEngine {
             locReason = `突破 VAH 后严重超买 (RSI ${trend.rsi14}) 且出现滞涨反转K线`;
           } else {
             locScore = 4;
-            locReason = `强势站上 VAH (${vahP}) 处于多头趋势推进，严禁逆势摸顶做空`;
+            locReason = `强势站上 VAH (${vahStr}) 处于多头趋势推进，严禁逆势摸顶做空`;
           }
         } else {
           locScore = 7;
@@ -464,21 +475,21 @@ export class ResonanceDecisionEngine {
         // RANGE_CHOP 箱体震荡
         if (posInVa >= 0.78 && posInVa <= 1.08) {
           locScore = 22;
-          locReason = `箱体震荡触及上轨 VAH (${vahP}) 密集阻力带`;
+          locReason = `箱体震荡触及上轨 VAH (${vahStr}) 密集阻力带`;
         } else if (posInVa > 1.08) {
           locScore = trend.last_closed_bear_confirm ? 19 : 9;
           locReason = trend.last_closed_bear_confirm
-            ? `刺穿 VAH (${vahP}) 后收出受阻阴线，假突破回落概率高`
-            : `突破 VAH (${vahP}) 上方尚未出现受阻回落确认`;
+            ? `刺穿 VAH (${vahStr}) 后收出受阻阴线，假突破回落概率高`
+            : `突破 VAH (${vahStr}) 上方尚未出现受阻回落确认`;
         } else if (posInVa >= 0.55) {
           locScore = 16;
-          locReason = `位于筹码核心 POC (${pocP}) 上方溢价区`;
+          locReason = `位于筹码核心 POC (${pocStr}) 上方溢价区`;
         } else if (posInVa >= 0.28) {
           locScore = 10;
           locReason = `处于箱体中轴多空拉锯区`;
         } else {
           locScore = 5;
-          locReason = `深入下方支撑轨 VAL (${valP}) 附近，低位追空易遭反抽`;
+          locReason = `深入下方支撑轨 VAL (${valStr}) 附近，低位追空易遭反抽`;
         }
       }
     }

@@ -64,7 +64,9 @@ export const PricePositionProfile: React.FC<PricePositionProfileProps> = React.m
         <div className={Styles['profile-header']}>
           <InfoTooltip termKey="PRICE_POSITION_PROFILE" label={<strong>分价多空筹码分布</strong>} />
           <div className={Styles['header-right']}>
-            <span className={Styles['step-tag']}>步长 ${profile.bin_size}</span>
+            <span className={Styles['step-tag']}>
+              步长 ${formatCryptoPrice(profile.bin_size)}
+            </span>
             <button
               type="button"
               className={Styles['center-btn']}

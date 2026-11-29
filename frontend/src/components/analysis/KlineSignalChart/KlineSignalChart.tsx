@@ -99,6 +99,11 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
         borderDownColor: '#10b981',
         wickUpColor: '#f43f5e',
         wickDownColor: '#10b981',
+        priceFormat: {
+          type: 'price',
+          precision: 2,
+          minMove: 0.01,
+        },
       });
 
       const subChart = createChart(subContainerRef.current, {
@@ -178,6 +183,16 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       if (!candleSeries || !spotLine || !perpLine) return;
 
       if (klines.length > 0) {
+        const refPx = klines[klines.length - 1].close;
+        const isMicro = refPx > 0 && refPx < 0.01;
+        candleSeries.applyOptions({
+          priceFormat: {
+            type: 'price',
+            precision: isMicro ? 6 : 2,
+            minMove: isMicro ? 0.000001 : 0.01,
+          },
+        });
+
         const formatted = klines.map((k) => ({
           time: (k.time + BEIJING_OFFSET_SEC) as Time,
           open: k.open,

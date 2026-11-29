@@ -248,7 +248,7 @@ export const AppHeader: React.FC = () => {
               {tk && (
                 <span className={chg >= 0 ? Styles['up-text'] : Styles['down-text']}>
                   {chg >= 0 ? '+' : ''}
-                  {chg.toFixed(1)}%
+                  {chg.toFixed(2)}%
                 </span>
               )}
             </button>

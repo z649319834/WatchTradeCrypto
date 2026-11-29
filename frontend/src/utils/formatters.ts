@@ -21,19 +21,17 @@ export function formatUsdCompact(value: number, showPlus = false): string {
   return `${sign}$${abs.toFixed(0)}`;
 }
 
-/** 按币种价格量级自适应格式化价格精度 */
+/** 统一格式化币种价格：常规币种（>= $0.01）严格保留小数点后两位，超低面值币种保留有效精度避免显示 0.00 */
 export function formatCryptoPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return '--';
-  if (price >= 1000) {
-    return price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = Number(price);
+  if (!Number.isFinite(num) || num <= 0) return '--';
+  if (num >= 0.01) {
+    return num.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   }
-  if (price >= 10) {
-    return price.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  }
-  if (price >= 1) {
-    return price.toFixed(4);
-  }
-  return price.toFixed(6);
+  return num.toFixed(6);
 }
 
 /** 强制按北京时间 (UTC+8) 格式化时分秒（含毫秒可选） */
