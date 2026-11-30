@@ -1,10 +1,9 @@
 /**
  * TradingView Lightweight Charts 分时 / 多周期 K 线与双 CVD 背离联动双图组件
- * 核心能力：
- * 1. 支持【分时 (面积走势图) / 1分 / 5分 / 15分 / 1小时 / 4小时 / 日线】7 档周期一键切换；
- * 2. 轮询更新时锁定保留用户当前缩放/拖拽视野，绝不重置闪烁；
- * 3. 接收实时 WebSocket 报价驱动最右侧未收盘 K 线 / 分时线丝滑实时跳动，彻底消除现价与 K 线脱节；
- * 4. 全面对齐北京时间 (UTC+8)，日线自动按 YYYY-MM-DD 日期刻度展示，分时/分钟/小时线按时分刻度展示。
+ * 防抖动稳定性架构：
+ * 1. 仅在切换币种或周期时执行全量 setData + 最新 K 线居中；后台轮询与实时 Tick 一律走增量 update()，拖拽/缩放/十字星悬停全程零跳动；
+ * 2. 主副图右侧价格刻度统一锁定 minimumWidth: 78px，配合 CVD 紧凑金额格式化，彻底消除纵轴数字位数变化导致的画布横向伸缩抖动；
+ * 3. VAH / POC / VAL 轨道线采用原地 applyOptions 更新，买卖点标记按指纹比对变更才刷新，杜绝周期性闪烁。
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -25,7 +24,7 @@ import type {
   KlineChartPoint,
   TradingSignalItem,
 } from '../../../types/market';
-import { formatCryptoPrice } from '../../../utils/formatters';
+import { formatCryptoPrice, formatUsdCompact } from '../../../utils/formatters';
 import { InfoTooltip } from '../../common/InfoTooltip/InfoTooltip';
 import Styles from './KlineSignalChart.module.less';
 
@@ -56,7 +55,16 @@ interface KlineSignalChartProps {
   signals: TradingSignalItem[];
 }
 
-/** TradingView Lightweight Charts 默认按 UTC+0 渲染秒级时间戳，偏移 +8 小时对齐北京时间 (UTC+8) */
+interface NormalizedBar {
+  key: string | number;
+  time: Time;
+  rawSec: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
 const BEIJING_OFFSET_SEC = 8 * 3600;
 
 function toBeijingDateStr(utcSec: number): string {
@@ -87,6 +95,17 @@ function formatBeijingChartTime(timeVal: Time): string {
   return `${y}-${mo}-${da} ${hh}:${mm} (北京时间)`;
 }
 
+function isTimeAfterOrEqual(a: Time, b: Time): boolean {
+  if (typeof a === 'number' && typeof b === 'number') {
+    return a >= b;
+  }
+  return String(a) >= String(b);
+}
+
+function cleanBarsCountGuard(rawLen: number): boolean {
+  return rawLen > 1;
+}
+
 export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
   ({
     symbol,
@@ -107,15 +126,22 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
     const mainChartRef = useRef<IChartApi | null>(null);
     const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
     const areaSeriesRef = useRef<ISeriesApi<'Area'> | null>(null);
-    const priceLineHostRef = useRef<ISeriesApi<'Candlestick'> | ISeriesApi<'Area'> | null>(null);
-    const priceLinesRef = useRef<IPriceLine[]>([]);
 
     const subChartRef = useRef<IChartApi | null>(null);
     const spotLineRef = useRef<ISeriesApi<'Line'> | null>(null);
     const perpLineRef = useRef<ISeriesApi<'Line'> | null>(null);
 
-    const lastViewKeyRef = useRef<string>('');
+    const priceLineHostRef = useRef<ISeriesApi<'Candlestick'> | ISeriesApi<'Area'> | null>(null);
+    const vahLineRef = useRef<IPriceLine | null>(null);
+    const pocLineRef = useRef<IPriceLine | null>(null);
+    const valLineRef = useRef<IPriceLine | null>(null);
+
+    const initializedChartRef = useRef<IChartApi | null>(null);
+    const initializedViewKeyRef = useRef<string>('');
     const barCountRef = useRef<number>(0);
+    const lastSeriesEndTimeRef = useRef<Time | null>(null);
+    const lastCvdEndTimeRef = useRef<Time | null>(null);
+    const lastMarkerSignatureRef = useRef<string>('');
     const latestBarRef = useRef<{
       time: Time;
       open: number;
@@ -123,35 +149,8 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       low: number;
       close: number;
     } | null>(null);
-
-    /**
-     * 将最新一根 K 线 / 分时点精准定位至画布水平正中央 (左半屏历史 K 线 + 右半屏等宽未来推演留白)，并恢复纵轴对称居中缩放
-     */
-    const centerLatestBar = useCallback((totalBars?: number) => {
-      const mainChart = mainChartRef.current;
-      const subChart = subChartRef.current;
-      const count = totalBars ?? barCountRef.current;
-      if (!mainChart || !subChart || count <= 0) return;
-
-      const lastIdx = count - 1;
-      const halfSpan = Math.max(12, Math.min(35, Math.round(count * 0.3)));
-      const centeredRange = {
-        from: lastIdx - halfSpan,
-        to: lastIdx + halfSpan,
-      };
-
-      mainChart.priceScale('right').applyOptions({
-        autoScale: true,
-        scaleMargins: { top: 0.2, bottom: 0.2 },
-      });
-      subChart.priceScale('right').applyOptions({
-        autoScale: true,
-        scaleMargins: { top: 0.16, bottom: 0.16 },
-      });
-
-      mainChart.timeScale().setVisibleLogicalRange(centeredRange);
-      subChart.timeScale().setVisibleLogicalRange(centeredRange);
-    }, []);
+    const livePriceRef = useRef<number | undefined>(livePrice);
+    livePriceRef.current = livePrice;
 
     const [markerMode, setMarkerMode] = useState<SignalMarkerMode>(() => {
       try {
@@ -178,9 +177,38 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       });
     };
 
-    // 初始化图表实例与尺寸监听（仅挂载执行一次）
+    const centerLatestBar = useCallback((totalBars?: number) => {
+      const mainChart = mainChartRef.current;
+      const subChart = subChartRef.current;
+      const count = totalBars ?? barCountRef.current;
+      if (!mainChart || !subChart || count <= 0) return;
+
+      const lastIdx = count - 1;
+      const halfSpan = Math.max(12, Math.min(35, Math.round(count * 0.3)));
+      const centeredRange = {
+        from: lastIdx - halfSpan,
+        to: lastIdx + halfSpan,
+      };
+
+      mainChart.priceScale('right').applyOptions({
+        autoScale: true,
+        scaleMargins: { top: 0.2, bottom: 0.2 },
+      });
+      subChart.priceScale('right').applyOptions({
+        autoScale: true,
+        scaleMargins: { top: 0.16, bottom: 0.16 },
+      });
+
+      mainChart.timeScale().setVisibleLogicalRange(centeredRange);
+      subChart.timeScale().setVisibleLogicalRange(centeredRange);
+    }, []);
+
+    // 初始化图表实例（仅挂载一次，锁定主副图纵轴固定最小宽度，杜绝刻度宽度变化引发横向抖动）
     useEffect(() => {
       if (!mainContainerRef.current || !subContainerRef.current) return;
+
+      let prevMainW = Math.floor(mainContainerRef.current.clientWidth);
+      let prevSubW = Math.floor(subContainerRef.current.clientWidth);
 
       const mainChart = createChart(mainContainerRef.current, {
         layout: {
@@ -198,6 +226,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
         crosshair: { mode: CrosshairMode.Normal },
         rightPriceScale: {
           borderColor: 'rgba(148, 163, 184, 0.16)',
+          minimumWidth: 80,
           autoScale: true,
           scaleMargins: { top: 0.2, bottom: 0.2 },
         },
@@ -205,8 +234,9 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           borderColor: 'rgba(148, 163, 184, 0.16)',
           timeVisible: true,
           secondsVisible: false,
+          shiftVisibleRangeOnNewBar: false,
         },
-        width: mainContainerRef.current.clientWidth,
+        width: prevMainW,
         height: 360,
       });
 
@@ -236,6 +266,12 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
         },
       });
 
+      const cvdPriceFormat = {
+        type: 'custom' as const,
+        minMove: 1,
+        formatter: (val: number) => formatUsdCompact(val, true),
+      };
+
       const subChart = createChart(subContainerRef.current, {
         layout: {
           background: { type: ColorType.Solid, color: '#111826' },
@@ -249,25 +285,35 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           vertLines: { color: 'rgba(148, 163, 184, 0.06)' },
           horzLines: { color: 'rgba(148, 163, 184, 0.06)' },
         },
-        rightPriceScale: { borderColor: 'rgba(148, 163, 184, 0.16)' },
+        rightPriceScale: {
+          borderColor: 'rgba(148, 163, 184, 0.16)',
+          minimumWidth: 80,
+          autoScale: true,
+          scaleMargins: { top: 0.16, bottom: 0.16 },
+        },
         timeScale: {
           borderColor: 'rgba(148, 163, 184, 0.16)',
           timeVisible: true,
           secondsVisible: false,
+          shiftVisibleRangeOnNewBar: false,
         },
-        width: subContainerRef.current.clientWidth,
+        width: prevSubW,
         height: 145,
       });
 
       const spotLine = subChart.addLineSeries({
         color: '#38bdf8',
         lineWidth: 2,
-        title: '现货CVD',
+        lastValueVisible: false,
+        priceLineVisible: false,
+        priceFormat: cvdPriceFormat,
       });
       const perpLine = subChart.addLineSeries({
         color: '#f59e0b',
         lineWidth: 2,
-        title: '合约CVD',
+        lastValueVisible: false,
+        priceLineVisible: false,
+        priceFormat: cvdPriceFormat,
       });
 
       let syncing = false;
@@ -293,10 +339,18 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
 
       const ro = new ResizeObserver(() => {
         if (mainContainerRef.current) {
-          mainChart.applyOptions({ width: mainContainerRef.current.clientWidth });
+          const nextW = Math.floor(mainContainerRef.current.clientWidth);
+          if (nextW > 0 && Math.abs(nextW - prevMainW) >= 1) {
+            prevMainW = nextW;
+            mainChart.applyOptions({ width: nextW });
+          }
         }
         if (subContainerRef.current) {
-          subChart.applyOptions({ width: subContainerRef.current.clientWidth });
+          const nextSubW = Math.floor(subContainerRef.current.clientWidth);
+          if (nextSubW > 0 && Math.abs(nextSubW - prevSubW) >= 1) {
+            prevSubW = nextSubW;
+            subChart.applyOptions({ width: nextSubW });
+          }
         }
       });
       ro.observe(mainContainerRef.current);
@@ -306,10 +360,26 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
         ro.disconnect();
         mainChart.remove();
         subChart.remove();
+        mainChartRef.current = null;
+        candleSeriesRef.current = null;
+        areaSeriesRef.current = null;
+        subChartRef.current = null;
+        spotLineRef.current = null;
+        perpLineRef.current = null;
+        initializedChartRef.current = null;
+        initializedViewKeyRef.current = '';
+        barCountRef.current = 0;
+        lastSeriesEndTimeRef.current = null;
+        lastCvdEndTimeRef.current = null;
+        lastMarkerSignatureRef.current = '';
+        priceLineHostRef.current = null;
+        vahLineRef.current = null;
+        pocLineRef.current = null;
+        valLineRef.current = null;
       };
     }, []);
 
-    // 更新 K 线 / 分时序列、价值区轨道线、信号打点与双 CVD（保持用户当前缩放平移视野）
+    // K 线与双 CVD 数据同步：首次/切换视图走全量 setData + 居中，同视图轮询仅走增量 update() 零抖动
     useEffect(() => {
       const mainChart = mainChartRef.current;
       const subChart = subChartRef.current;
@@ -317,23 +387,79 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
       const areaSeries = areaSeriesRef.current;
       const spotLine = spotLineRef.current;
       const perpLine = perpLineRef.current;
-      if (!mainChart || !subChart || !candleSeries || !areaSeries || !spotLine || !perpLine) {
+      if (
+        !mainChart ||
+        !subChart ||
+        !candleSeries ||
+        !areaSeries ||
+        !spotLine ||
+        !perpLine ||
+        klines.length === 0
+      ) {
         return;
       }
 
       const isDaily = chartMode === '1d';
       const isTimeArea = chartMode === 'time';
       const viewKey = `${symbol}:${chartMode}`;
-      const isViewSwitched = lastViewKeyRef.current !== viewKey;
-      const savedRange = !isViewSwitched
-        ? mainChart.timeScale().getVisibleLogicalRange()
-        : null;
+      const activeSeries = isTimeArea ? areaSeries : candleSeries;
+      const existingDataLen = activeSeries.data().length;
+      const needFullReset =
+        initializedChartRef.current !== mainChart ||
+        initializedViewKeyRef.current !== viewKey ||
+        (cleanBarsCountGuard(klines.length) && existingDataLen <= 1);
 
-      mainChart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
-      subChart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
+      const mappedMap = new Map<string | number, NormalizedBar>();
+      for (const k of klines) {
+        const tKey = isDaily ? toBeijingDateStr(k.time) : k.time + BEIJING_OFFSET_SEC;
+        mappedMap.set(tKey, {
+          key: tKey,
+          time: tKey as Time,
+          rawSec: k.time,
+          open: k.open,
+          high: k.high,
+          low: k.low,
+          close: k.close,
+        });
+      }
+      const cleanBars = Array.from(mappedMap.values());
+      if (cleanBars.length === 0) return;
 
-      if (klines.length > 0) {
-        const refPx = klines[klines.length - 1].close;
+      const lastB = cleanBars[cleanBars.length - 1];
+      const curLivePx = livePriceRef.current;
+      // 保留同一根实时未收盘 K 线在盘中曾触及的最高/最低极值，防止轮询与实时 Tick 来回拉扯影线
+      if (!needFullReset && latestBarRef.current && latestBarRef.current.time === lastB.time) {
+        lastB.high = Math.max(lastB.high, latestBarRef.current.high);
+        lastB.low = Math.min(lastB.low, latestBarRef.current.low);
+      }
+      if (curLivePx && curLivePx > 0) {
+        lastB.close = curLivePx;
+        lastB.high = Math.max(lastB.high, curLivePx);
+        lastB.low = Math.min(lastB.low, curLivePx);
+      }
+      latestBarRef.current = {
+        time: lastB.time,
+        open: lastB.open,
+        high: lastB.high,
+        low: lastB.low,
+        close: lastB.close,
+      };
+
+      const spotMap = new Map<string | number, { time: Time; value: number }>();
+      const perpMap = new Map<string | number, { time: Time; value: number }>();
+      for (const c of cvdSeries) {
+        const tKey = isDaily ? toBeijingDateStr(c.time) : c.time + BEIJING_OFFSET_SEC;
+        spotMap.set(tKey, { time: tKey as Time, value: c.spot_cvd });
+        perpMap.set(tKey, { time: tKey as Time, value: c.futures_cvd });
+      }
+      const spotPoints = Array.from(spotMap.values());
+      const perpPoints = Array.from(perpMap.values());
+
+      if (needFullReset) {
+        mainChart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
+        subChart.timeScale().applyOptions({ timeVisible: !isDaily, secondsVisible: false });
+
+        const refPx = lastB.close;
         const isMicro = refPx > 0 && refPx < 0.01;
         const priceFormat = {
           type: 'price' as const,
@@ -342,39 +468,6 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
         };
         candleSeries.applyOptions({ priceFormat, visible: !isTimeArea });
         areaSeries.applyOptions({ priceFormat, visible: isTimeArea });
-
-        const mappedMap = new Map<
-          string | number,
-          { time: Time; rawSec: number; open: number; high: number; low: number; close: number }
-        >();
-        for (const k of klines) {
-          const tKey = isDaily ? toBeijingDateStr(k.time) : k.time + BEIJING_OFFSET_SEC;
-          mappedMap.set(tKey, {
-            time: tKey as Time,
-            rawSec: k.time,
-            open: k.open,
-            high: k.high,
-            low: k.low,
-            close: k.close,
-          });
-        }
-        const cleanBars = Array.from(mappedMap.values());
-        barCountRef.current = cleanBars.length;
-        const lastB = cleanBars[cleanBars.length - 1];
-        if (lastB) {
-          if (livePrice && livePrice > 0) {
-            lastB.close = livePrice;
-            lastB.high = Math.max(lastB.high, livePrice);
-            lastB.low = Math.min(lastB.low, livePrice);
-          }
-          latestBarRef.current = {
-            time: lastB.time,
-            open: lastB.open,
-            high: lastB.high,
-            low: lastB.low,
-            close: lastB.close,
-          };
-        }
 
         if (isTimeArea) {
           candleSeries.setMarkers([]);
@@ -391,195 +484,249 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
               close: b.close,
             }))
           );
-
-          if (markerMode === 'HIDDEN' || signals.length === 0 || cleanBars.length === 0) {
-            candleSeries.setMarkers([]);
-          } else {
-            const barStepSec =
-              cleanBars.length >= 2
-                ? Math.max(60, cleanBars[1].rawSec - cleanBars[0].rawSec)
-                : 300;
-            const winStartSec = cleanBars[0].rawSec - barStepSec * 0.5;
-            const winEndSec = cleanBars[cleanBars.length - 1].rawSec + barStepSec * 1.5;
-
-            // 1. 仅保留真实落在当前 K 线可视时间跨度内的信号（杜绝超界历史信号全部堆积到首根 K 线）
-            const candidates = signals
-              .filter((sig) => {
-                if (markerMode === 'GRADE_A' && sig.grade !== 'A') return false;
-                const sec = Math.floor(sig.created_at / 1000);
-                return sec >= winStartSec && sec <= winEndSec;
-              })
-              .sort((a, b) => a.created_at - b.created_at);
-
-            // 2. 映射到最近 K 线索引并做波段拐点抽稀：同方向连续信号在 14 根 K 线内只保留最高分代表点
-            interface KeptSignal {
-              barIdx: number;
-              time: Time;
-              sig: TradingSignalItem;
-            }
-            const thinned: KeptSignal[] = [];
-            const SAME_DIR_MIN_GAP = 14;
-            const FLIP_DIR_MIN_GAP = 2;
-
-            for (const sig of candidates) {
-              const sigSec = Math.floor(sig.created_at / 1000);
-              let bestIdx = cleanBars.length - 1;
-              let minDiff = Infinity;
-              for (let i = 0; i < cleanBars.length; i++) {
-                const diff = Math.abs(cleanBars[i].rawSec - sigSec);
-                if (diff < minDiff) {
-                  minDiff = diff;
-                  bestIdx = i;
-                }
-              }
-
-              const prevKept = thinned[thinned.length - 1];
-              if (!prevKept) {
-                thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
-                continue;
-              }
-
-              const barGap = bestIdx - prevKept.barIdx;
-              const sameDir = prevKept.sig.direction === sig.direction;
-
-              if (sameDir && barGap < SAME_DIR_MIN_GAP) {
-                // 同波段密集重复信号：仅在新信号等级更高或分数显著更优时替换前点
-                if (
-                  (sig.grade === 'A' && prevKept.sig.grade !== 'A') ||
-                  sig.total_score >= prevKept.sig.total_score + 4
-                ) {
-                  thinned[thinned.length - 1] = {
-                    barIdx: bestIdx,
-                    time: cleanBars[bestIdx].time,
-                    sig,
-                  };
-                }
-              } else if (!sameDir && barGap < FLIP_DIR_MIN_GAP) {
-                if (sig.total_score >= prevKept.sig.total_score) {
-                  thinned[thinned.length - 1] = {
-                    barIdx: bestIdx,
-                    time: cleanBars[bestIdx].time,
-                    sig,
-                  };
-                }
-              } else {
-                thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
-              }
-            }
-
-            // 最多展示最近 6 个关键拐点信号，采用极简短标签消除遮挡 K 线的长文本
-            const recentKept = thinned.slice(-6);
-            const finalMarkers: SeriesMarker<Time>[] = recentKept.map(({ time, sig }) => {
-              const isLong = sig.direction === 'LONG';
-              const shortText =
-                sig.grade === 'A' ? (isLong ? '★A买' : '★A卖') : isLong ? '买' : '卖';
-              return {
-                time,
-                position: isLong ? 'belowBar' : 'aboveBar',
-                color: isLong ? '#f43f5e' : '#10b981',
-                shape: isLong ? 'arrowUp' : 'arrowDown',
-                size: 1,
-                text: shortText,
-              };
-            });
-
-            if (!isDaily) {
-              finalMarkers.sort((a, b) => Number(a.time) - Number(b.time));
-            } else {
-              finalMarkers.sort((a, b) => String(a.time).localeCompare(String(b.time)));
-            }
-            candleSeries.setMarkers(finalMarkers);
-          }
         }
 
-        // 移除旧参考价格线并在当前激活图层绘制 VAH / POC / VAL
-        if (priceLineHostRef.current) {
-          for (const pl of priceLinesRef.current) {
+        spotLine.setData(spotPoints);
+        perpLine.setData(perpPoints);
+
+        barCountRef.current = cleanBars.length;
+        lastSeriesEndTimeRef.current = lastB.time;
+        lastCvdEndTimeRef.current =
+          spotPoints.length > 0 ? spotPoints[spotPoints.length - 1].time : null;
+        lastMarkerSignatureRef.current = '';
+        initializedChartRef.current = mainChart;
+        initializedViewKeyRef.current = viewKey;
+        centerLatestBar(cleanBars.length);
+      } else {
+        // 同视图轮询：仅对 >= 当前末尾时间的 K 线执行增量 update()（新分钟跨越时先闭合上一根再追加新一根，平时仅更新最后一根），全程零异常零抖动！
+        const prevEndTime = lastSeriesEndTimeRef.current;
+        for (const tb of cleanBars.slice(-2)) {
+          if (!prevEndTime || isTimeAfterOrEqual(tb.time, prevEndTime)) {
             try {
-              priceLineHostRef.current.removePriceLine(pl);
+              if (isTimeArea) {
+                areaSeries.update({ time: tb.time, value: tb.close });
+              } else {
+                candleSeries.update({
+                  time: tb.time,
+                  open: tb.open,
+                  high: tb.high,
+                  low: tb.low,
+                  close: tb.close,
+                });
+              }
             } catch {
               // ignore
             }
           }
         }
-        priceLinesRef.current = [];
-        const activeHost = isTimeArea ? areaSeries : candleSeries;
+        if (prevEndTime && lastB.time !== prevEndTime && isTimeAfterOrEqual(lastB.time, prevEndTime)) {
+          barCountRef.current += 1;
+        }
+        lastSeriesEndTimeRef.current = lastB.time;
+
+        const prevCvdEnd = lastCvdEndTimeRef.current;
+        for (const sp of spotPoints.slice(-2)) {
+          if (!prevCvdEnd || isTimeAfterOrEqual(sp.time, prevCvdEnd)) {
+            try {
+              spotLine.update(sp);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        for (const pp of perpPoints.slice(-2)) {
+          if (!prevCvdEnd || isTimeAfterOrEqual(pp.time, prevCvdEnd)) {
+            try {
+              perpLine.update(pp);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (spotPoints.length > 0) {
+          lastCvdEndTimeRef.current = spotPoints[spotPoints.length - 1].time;
+        }
+      }
+
+      // 买卖点标记指纹比对：仅在标记真正变化时才调用 setMarkers，防止每 5 秒重绘箭头闪烁
+      if (isTimeArea || markerMode === 'HIDDEN' || signals.length === 0) {
+        if (lastMarkerSignatureRef.current !== 'EMPTY') {
+          candleSeries.setMarkers([]);
+          lastMarkerSignatureRef.current = 'EMPTY';
+        }
+      } else {
+        const barStepSec =
+          cleanBars.length >= 2
+            ? Math.max(60, cleanBars[1].rawSec - cleanBars[0].rawSec)
+            : 300;
+        const winStartSec = cleanBars[0].rawSec - barStepSec * 0.5;
+        const winEndSec = cleanBars[cleanBars.length - 1].rawSec + barStepSec * 1.5;
+
+        const candidates = signals
+          .filter((sig) => {
+            if (markerMode === 'GRADE_A' && sig.grade !== 'A') return false;
+            const sec = Math.floor(sig.created_at / 1000);
+            return sec >= winStartSec && sec <= winEndSec;
+          })
+          .sort((a, b) => a.created_at - b.created_at);
+
+        interface KeptSignal {
+          barIdx: number;
+          time: Time;
+          sig: TradingSignalItem;
+        }
+        const thinned: KeptSignal[] = [];
+        const SAME_DIR_MIN_GAP = 14;
+        const FLIP_DIR_MIN_GAP = 2;
+
+        for (const sig of candidates) {
+          const sigSec = Math.floor(sig.created_at / 1000);
+          let bestIdx = cleanBars.length - 1;
+          let minDiff = Infinity;
+          for (let i = 0; i < cleanBars.length; i++) {
+            const diff = Math.abs(cleanBars[i].rawSec - sigSec);
+            if (diff < minDiff) {
+              minDiff = diff;
+              bestIdx = i;
+            }
+          }
+
+          const prevKept = thinned[thinned.length - 1];
+          if (!prevKept) {
+            thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
+            continue;
+          }
+
+          const barGap = bestIdx - prevKept.barIdx;
+          const sameDir = prevKept.sig.direction === sig.direction;
+
+          if (sameDir && barGap < SAME_DIR_MIN_GAP) {
+            if (
+              (sig.grade === 'A' && prevKept.sig.grade !== 'A') ||
+              sig.total_score >= prevKept.sig.total_score + 4
+            ) {
+              thinned[thinned.length - 1] = {
+                barIdx: bestIdx,
+                time: cleanBars[bestIdx].time,
+                sig,
+              };
+            }
+          } else if (!sameDir && barGap < FLIP_DIR_MIN_GAP) {
+            if (sig.total_score >= prevKept.sig.total_score) {
+              thinned[thinned.length - 1] = {
+                barIdx: bestIdx,
+                time: cleanBars[bestIdx].time,
+                sig,
+              };
+            }
+          } else {
+            thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
+          }
+        }
+
+        const recentKept = thinned.slice(-6);
+        const finalMarkers: SeriesMarker<Time>[] = recentKept.map(({ time, sig }) => {
+          const isLong = sig.direction === 'LONG';
+          const shortText =
+            sig.grade === 'A' ? (isLong ? '★A买' : '★A卖') : isLong ? '买' : '卖';
+          return {
+            time,
+            position: isLong ? 'belowBar' : 'aboveBar',
+            color: isLong ? '#f43f5e' : '#10b981',
+            shape: isLong ? 'arrowUp' : 'arrowDown',
+            size: 1,
+            text: shortText,
+          };
+        });
+
+        if (!isDaily) {
+          finalMarkers.sort((a, b) => Number(a.time) - Number(b.time));
+        } else {
+          finalMarkers.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+        }
+
+        const nextSig = JSON.stringify(finalMarkers);
+        if (nextSig !== lastMarkerSignatureRef.current) {
+          candleSeries.setMarkers(finalMarkers);
+          lastMarkerSignatureRef.current = nextSig;
+        }
+      }
+    }, [symbol, chartMode, markerMode, klines, cvdSeries, signals, centerLatestBar]);
+
+    // 独立原地更新 VAH / POC / VAL 水平参考线（不销毁重建，仅当图层切换或价格变动时更新）
+    useEffect(() => {
+      const candleSeries = candleSeriesRef.current;
+      const areaSeries = areaSeriesRef.current;
+      if (!candleSeries || !areaSeries) return;
+
+      const activeHost = chartMode === 'time' ? areaSeries : candleSeries;
+      if (priceLineHostRef.current !== activeHost) {
+        if (priceLineHostRef.current) {
+          for (const ref of [vahLineRef, pocLineRef, valLineRef]) {
+            if (ref.current) {
+              try {
+                priceLineHostRef.current.removePriceLine(ref.current);
+              } catch {
+                // ignore
+              }
+              ref.current = null;
+            }
+          }
+        }
         priceLineHostRef.current = activeHost;
+      }
 
-        if (vahPrice > 0) {
-          priceLinesRef.current.push(
-            activeHost.createPriceLine({
-              price: vahPrice,
-              color: '#10b981',
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true,
-              title: 'VAH 阻力上轨',
-            })
-          );
-        }
-        if (pocPrice > 0) {
-          priceLinesRef.current.push(
-            activeHost.createPriceLine({
-              price: pocPrice,
-              color: '#38bdf8',
-              lineWidth: 2,
-              lineStyle: LineStyle.Dotted,
-              axisLabelVisible: true,
-              title: 'POC 筹码核心',
-            })
-          );
-        }
-        if (valPrice > 0) {
-          priceLinesRef.current.push(
-            activeHost.createPriceLine({
-              price: valPrice,
-              color: '#f43f5e',
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true,
-              title: 'VAL 支撑下轨',
-            })
-          );
+      if (vahPrice > 0) {
+        if (!vahLineRef.current) {
+          vahLineRef.current = activeHost.createPriceLine({
+            price: vahPrice,
+            color: '#10b981',
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: 'VAH 阻力上轨',
+          });
+        } else {
+          vahLineRef.current.applyOptions({ price: vahPrice });
         }
       }
 
-      if (cvdSeries.length > 0) {
-        const spotMap = new Map<string | number, { time: Time; value: number }>();
-        const perpMap = new Map<string | number, { time: Time; value: number }>();
-        for (const c of cvdSeries) {
-          const tKey = isDaily ? toBeijingDateStr(c.time) : c.time + BEIJING_OFFSET_SEC;
-          spotMap.set(tKey, { time: tKey as Time, value: c.spot_cvd });
-          perpMap.set(tKey, { time: tKey as Time, value: c.futures_cvd });
+      if (pocPrice > 0) {
+        if (!pocLineRef.current) {
+          pocLineRef.current = activeHost.createPriceLine({
+            price: pocPrice,
+            color: '#38bdf8',
+            lineWidth: 2,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: 'POC 筹码核心',
+          });
+        } else {
+          pocLineRef.current.applyOptions({ price: pocPrice });
         }
-        spotLine.setData(Array.from(spotMap.values()));
-        perpLine.setData(Array.from(perpMap.values()));
       }
 
-      if (isViewSwitched && barCountRef.current > 0) {
-        lastViewKeyRef.current = viewKey;
-        centerLatestBar(barCountRef.current);
-      } else if (savedRange) {
-        mainChart.timeScale().setVisibleLogicalRange(savedRange);
-        subChart.timeScale().setVisibleLogicalRange(savedRange);
+      if (valPrice > 0) {
+        if (!valLineRef.current) {
+          valLineRef.current = activeHost.createPriceLine({
+            price: valPrice,
+            color: '#f43f5e',
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: 'VAL 支撑下轨',
+          });
+        } else {
+          valLineRef.current.applyOptions({ price: valPrice });
+        }
       }
-    }, [
-      symbol,
-      chartMode,
-      markerMode,
-      klines,
-      cvdSeries,
-      pocPrice,
-      vahPrice,
-      valPrice,
-      signals,
-      centerLatestBar,
-    ]);
+    }, [chartMode, vahPrice, pocPrice, valPrice]);
 
-    // 实时 WebSocket 现价推送时，直接丝滑更新最右侧未收盘 K 线 / 分时点，无需重绘全图
+    // 实时 WebSocket 现价推送时，直接增量平滑更新最右侧未收盘 K 线 / 分时点
     useEffect(() => {
       if (!livePrice || livePrice <= 0 || !latestBarRef.current) return;
       const cur = latestBarRef.current;
+      if (Math.abs(cur.close - livePrice) < 1e-9) return;
       cur.close = livePrice;
       cur.high = Math.max(cur.high, livePrice);
       cur.low = Math.min(cur.low, livePrice);
@@ -679,15 +826,13 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
 
         <div ref={subContainerRef} className={Styles['cvd-canvas']} />
 
-        {diagTags.length > 0 && (
-          <div className={Styles['diag-tags-row']}>
-            {diagTags.map((tag, i) => (
-              <span key={i} className={Styles['diag-pill']}>
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
+        <div className={Styles['diag-tags-row']}>
+          {diagTags.map((tag, i) => (
+            <span key={i} className={Styles['diag-pill']} title={tag}>
+              {tag}
+            </span>
+          ))}
+        </div>
       </div>
     );
   }

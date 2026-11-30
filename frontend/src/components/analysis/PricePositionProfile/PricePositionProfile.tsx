@@ -102,11 +102,17 @@ export const PricePositionProfile: React.FC<PricePositionProfileProps> = React.m
       box.scrollTo({ top: targetTop, behavior: 'smooth' });
     }, [currentIdx, descendingLevels]);
 
-    // 切换分档粒度或初次加载时自动居中定位现价
+    const lastAutoCenterKeyRef = useRef<string>('');
+
+    // 仅在初次加载或用户切换步长时自动居中一次，防止每 5 秒轮询或现价跳动时反复滚动列表引发抖动
     useEffect(() => {
+      if (descendingLevels.length === 0) return;
+      const key = `${profile.bin_size}:${customBinSize ?? 'auto'}`;
+      if (lastAutoCenterKeyRef.current === key) return;
+      lastAutoCenterKeyRef.current = key;
       const timer = window.setTimeout(scrollToCurrentPrice, 80);
       return () => window.clearTimeout(timer);
-    }, [profile.bin_size, descendingLevels.length, scrollToCurrentPrice]);
+    }, [profile.bin_size, customBinSize, descendingLevels.length, scrollToCurrentPrice]);
 
     const handleApplyInputStep = (e: React.FormEvent) => {
       e.preventDefault();

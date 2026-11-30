@@ -6,6 +6,8 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 14px;
+  contain: layout paint;
+  overflow-anchor: none;
 
   .chart-header {
     display: flex;
@@ -166,16 +168,26 @@
 
   .diag-tags-row {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    flex-wrap: nowrap;
+    min-height: 26px;
     gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .diag-pill {
-    padding: 4px 10px;
+    flex-shrink: 0;
+    padding: 3px 10px;
     border-radius: 4px;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
     font-size: 11.5px;
+    white-space: nowrap;
   }
 }
