@@ -12,7 +12,7 @@ import { configManager } from '../config/configManager.js';
 import type { StorageHealthInfo } from '../types/domain.js';
 
 const CURRENT_SCHEMA_EDITION = '2.0-nodejs-live';
-const CURRENT_SIGNAL_MODEL_VERSION = '2.1-quant-gated';
+const CURRENT_SIGNAL_MODEL_VERSION = '4.0-mtf-squeeze-pullback';
 
 export class DatabaseManager {
   public readonly dbPath: string;

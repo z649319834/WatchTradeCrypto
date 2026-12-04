@@ -170,7 +170,8 @@ class MultiIntervalKlineManager {
     if (
       cached &&
       cached.exchange === preferredExchange &&
-      cached.futuresBars.length >= Math.min(30, limit) &&
+      cached.futuresBars.length >= Math.min(limit, 180) &&
+      (cached.futuresBars.length >= limit - 5 || limit > 250) &&
       nowMs - cached.fetchedAtMs <= CACHE_TTL_MS[interval]
     ) {
       const lastOpen = cached.futuresBars[cached.futuresBars.length - 1]?.open_time ?? 0;
@@ -237,6 +238,11 @@ class MultiIntervalKlineManager {
     ];
 
     const spotPromise = this.fetchSpotVisionBars(symbol, interval, limit);
+    const binanceFutRefPromise =
+      preferredExchange !== 'binance'
+        ? this.fetchBinanceFuturesBars(symbol, interval, limit).catch(() => [] as KlineBar[])
+        : Promise.resolve([] as KlineBar[]);
+
     let futuresBars: KlineBar[] = [];
     let usedEx: ExchangeId = preferredExchange;
 
@@ -267,6 +273,36 @@ class MultiIntervalKlineManager {
     let spotBars = sanitizeAndSortBars(await spotPromise, refPrice);
     if (!spotBars.length && usedEx === 'okx') {
       spotBars = sanitizeAndSortBars(await this.fetchOkxSpotBars(symbol, interval, limit), refPrice);
+    }
+
+    // 关键修复：OKX / Bitget 公开 K 线 REST 接口不返回真实 taker_buy_quote。
+    // 当主行情源为 OKX/Bitget 时，优先按同时间戳对齐叠加 Binance 永续合约真实主动买占比（失败则回退对齐 Binance Vision 现货真实主动买占比），彻底根除用 (close-low)/range 伪造 64% 假主动买盘的同义反复污染！
+    if (usedEx !== 'binance') {
+      const bnFutBars = await binanceFutRefPromise;
+      const bnFutRatioMap = new Map<number, number>();
+      for (const bf of bnFutBars) {
+        if (bf.quote_volume > 0) {
+          bnFutRatioMap.set(bf.open_time, bf.taker_buy_quote / bf.quote_volume);
+        }
+      }
+      const spotRatioMap = new Map<number, number>();
+      for (const sb of spotBars) {
+        if (sb.quote_volume > 0) {
+          spotRatioMap.set(sb.open_time, sb.taker_buy_quote / sb.quote_volume);
+        }
+      }
+
+      futuresBars = futuresBars.map((fb) => {
+        const realRatio = bnFutRatioMap.get(fb.open_time) ?? spotRatioMap.get(fb.open_time);
+        if (realRatio !== undefined && Number.isFinite(realRatio)) {
+          const clamped = Math.min(0.95, Math.max(0.05, realRatio));
+          return {
+            ...fb,
+            taker_buy_quote: Number((fb.quote_volume * clamped).toFixed(2)),
+          };
+        }
+        return fb;
+      });
     }
 
     // 同步落库替换该币种对应周期的 K 线，消除跨所残留污染并供信号引擎复用
@@ -346,8 +382,6 @@ class MultiIntervalKlineManager {
       const close = Number(r[4]);
       const coinVol = isSwap ? Number(r[6] || 0) : Number(r[5] || 0);
       const quoteVol = Number(r[7] || coinVol * close);
-      const span = Math.max(1e-9, high - low);
-      const buyRatio = 0.36 + 0.28 * ((close - low) / span);
       return {
         symbol,
         market_type: marketType,
@@ -360,7 +394,7 @@ class MultiIntervalKlineManager {
         close,
         volume: coinVol,
         quote_volume: quoteVol,
-        taker_buy_quote: Number((quoteVol * buyRatio).toFixed(2)),
+        taker_buy_quote: Number((quoteVol * 0.5).toFixed(2)),
         is_closed: String(r[8] ?? '1') === '1',
       };
     });
@@ -450,8 +484,6 @@ class MultiIntervalKlineManager {
       const close = Number(r[4]);
       const coinVol = Number(r[5] || 0);
       const quoteVol = Number(r[6] || coinVol * close);
-      const span = Math.max(1e-9, high - low);
-      const buyRatio = 0.36 + 0.28 * ((close - low) / span);
       return {
         symbol,
         market_type: 'futures',
@@ -464,7 +496,7 @@ class MultiIntervalKlineManager {
         close,
         volume: coinVol,
         quote_volume: quoteVol,
-        taker_buy_quote: Number((quoteVol * buyRatio).toFixed(2)),
+        taker_buy_quote: Number((quoteVol * 0.5).toFixed(2)),
         is_closed: openTime + stepMs <= Date.now(),
       };
     });

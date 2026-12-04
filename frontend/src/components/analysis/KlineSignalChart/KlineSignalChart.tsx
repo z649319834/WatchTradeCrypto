@@ -576,8 +576,7 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           sig: TradingSignalItem;
         }
         const thinned: KeptSignal[] = [];
-        const SAME_DIR_MIN_GAP = 14;
-        const FLIP_DIR_MIN_GAP = 2;
+        const FLIP_DIR_MIN_GAP = 3;
 
         for (const sig of candidates) {
           const sigSec = Math.floor(sig.created_at / 1000);
@@ -600,31 +599,17 @@ export const KlineSignalChart: React.FC<KlineSignalChartProps> = React.memo(
           const barGap = bestIdx - prevKept.barIdx;
           const sameDir = prevKept.sig.direction === sig.direction;
 
-          if (sameDir && barGap < SAME_DIR_MIN_GAP) {
-            if (
-              (sig.grade === 'A' && prevKept.sig.grade !== 'A') ||
-              sig.total_score >= prevKept.sig.total_score + 4
-            ) {
-              thinned[thinned.length - 1] = {
-                barIdx: bestIdx,
-                time: cleanBars[bestIdx].time,
-                sig,
-              };
-            }
-          } else if (!sameDir && barGap < FLIP_DIR_MIN_GAP) {
-            if (sig.total_score >= prevKept.sig.total_score) {
-              thinned[thinned.length - 1] = {
-                barIdx: bestIdx,
-                time: cleanBars[bestIdx].time,
-                sig,
-              };
-            }
-          } else {
-            thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
+          // 严格前向零擦除：绝不用新信号覆盖删除已确立的历史信号，杜绝盘中看图时历史买卖点瞬移消失
+          if (sameDir && barGap < 8) {
+            continue;
           }
+          if (!sameDir && barGap < FLIP_DIR_MIN_GAP) {
+            continue;
+          }
+          thinned.push({ barIdx: bestIdx, time: cleanBars[bestIdx].time, sig });
         }
 
-        const recentKept = thinned.slice(-6);
+        const recentKept = thinned.slice(-10);
         const finalMarkers: SeriesMarker<Time>[] = recentKept.map(({ time, sig }) => {
           const isLong = sig.direction === 'LONG';
           const shortText =

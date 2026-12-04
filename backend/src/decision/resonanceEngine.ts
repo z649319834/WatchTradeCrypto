@@ -208,22 +208,35 @@ export class ResonanceDecisionEngine {
     const rewardAbs = Math.abs(tp2 - midEntry);
     const rrRatio = Number(Math.max(1.0, rewardAbs / riskAbs).toFixed(2));
 
-    // 硬性量化门控检验：
-    // 1. 多空得分净优势必须 >= 12 分（消除五五开震荡强行给方向）；
-    // 2. 必须顺应当前趋势，或者已出现明确的右侧微观扳机 (trigger_score >= 13，如止跌K线/SFP/近端真墙承接)；
-    // 3. 盈亏比必须 >= 1.5R。
-    const isTrendAligned =
-      (chosenDir === 'LONG' && trend.regime === 'BULL_TREND') ||
-      (chosenDir === 'SHORT' && trend.regime === 'BEAR_TREND');
+    // 硬性量化门控检验（v2.2 严防追涨杀跌加强版）：
+    // 1. 多空得分净优势必须 >= 12 分；
+    // 2. 严禁追高做多与杀跌追空：做多时 RSI 不得超过 60 且现价不得高于 EMA20 + 0.65 ATR；做空时 RSI 不得低于 40 且现价不得低于 EMA20 - 0.65 ATR；
+    // 3. 现价必须已进入或贴近建议建仓区 (±0.35 ATR 以内)，未回踩/未反抽到位一律保持 WAIT 观望；
+    // 4. 必须具备右侧确认扳机 (trigger_score >= 13)，且盈亏比 >= 1.5R。
+    const isOverextendedChasing =
+      chosenDir === 'LONG'
+        ? trend.rsi14 > 60 || currentPrice > trend.ema20 + 0.65 * atr
+        : trend.rsi14 < 40 || currentPrice < trend.ema20 - 0.65 * atr;
+
+    const inStrikeZone =
+      chosenDir === 'LONG'
+        ? currentPrice <= entryHigh + 0.35 * atr
+        : currentPrice >= entryLow - 0.35 * atr;
+
     const isFightingStrongTrend =
       (chosenDir === 'LONG' && trend.regime === 'BEAR_TREND') ||
       (chosenDir === 'SHORT' && trend.regime === 'BULL_TREND');
 
     const hasRightSideConfirmation = isFightingStrongTrend
       ? chosenBd.trigger_score >= 16 && chosenBd.flow_cvd_score >= 16
-      : isTrendAligned || chosenBd.trigger_score >= 13;
+      : chosenBd.trigger_score >= 13;
 
-    const gatePassed = scoreGap >= 12 && hasRightSideConfirmation && rrRatio >= 1.5;
+    const gatePassed =
+      scoreGap >= 12 &&
+      !isOverextendedChasing &&
+      inStrikeZone &&
+      hasRightSideConfirmation &&
+      rrRatio >= 1.5;
 
     let grade: HorizonVerdict['grade'] = 'WAIT';
     let actionLabel = '⚖️ 多空博弈均衡 · 建议观望';
@@ -231,20 +244,26 @@ export class ResonanceDecisionEngine {
     if (gatePassed && chosenScore >= gradeAMin) {
       grade = 'A';
       actionLabel =
-        chosenDir === 'LONG' ? '⭐ A级强共振 · 顺势/企稳做多' : '⭐ A级强共振 · 顺势/承压做空';
+        chosenDir === 'LONG' ? '⭐ A级强共振 · 回踩企稳做多' : '⭐ A级强共振 · 反抽受阻做空';
     } else if (gatePassed && chosenScore >= gradeBMin) {
       grade = 'B';
       actionLabel =
-        chosenDir === 'LONG' ? '📌 B级共振 · 择机低多' : '📌 B级共振 · 择机高空';
+        chosenDir === 'LONG' ? '📌 B级共振 · 低位企稳做多' : '📌 B级共振 · 高位受阻做空';
+    } else if (chosenScore >= gradeBMin && (isOverextendedChasing || !inStrikeZone)) {
+      grade = 'WAIT';
+      actionLabel =
+        chosenDir === 'LONG'
+          ? '⏳ 严禁高位追多 · 等回踩建仓带'
+          : '⏳ 严禁低位追空 · 等反抽布防带';
     } else if (chosenScore >= gradeBMin && !hasRightSideConfirmation) {
       grade = 'WAIT';
       actionLabel =
         chosenDir === 'LONG'
-          ? '⏳ 左侧关注区 · 等待止跌K线确认'
+          ? '⏳ 支撑关注区 · 等待止跌K线确认'
           : '⏳ 阻力关注区 · 等待滞涨受阻确认';
     } else if (scoreGap < 12) {
       grade = 'WAIT';
-      actionLabel = '⚖️ 多空分差不足 · 观望等待突破';
+      actionLabel = '⚖️ 多空分差不足 · 观望等待方向';
     } else {
       grade = 'WAIT';
       actionLabel =
@@ -443,17 +462,23 @@ export class ResonanceDecisionEngine {
           locReason = `处于空头下行趋势 (EMA20<EMA55)，逆势做多位置风险较高`;
         }
       } else {
-        // RANGE_CHOP 箱体震荡
+        // RANGE_CHOP 箱体震荡（要求右侧确认才给满支撑/阻力高分，杜绝阴跌途中触及 VAL 即盲目判多）
+        const bullStabilized =
+          trend.last_closed_bull_confirm ||
+          flowData.sfp_signal === 'BULLISH_SFP_SWEEP' ||
+          price >= trend.ema20;
         if (posInVa >= -0.08 && posInVa <= 0.22) {
-          locScore = 22;
-          locReason = `箱体震荡回踩下轨 VAL (${valStr}) 筹码支撑区`;
+          locScore = bullStabilized ? 22 : 13;
+          locReason = bullStabilized
+            ? `箱体震荡回踩下轨 VAL (${valStr}) 且出现企稳信号`
+            : `下探箱体下轨 VAL (${valStr}) 承压中，等待止跌阳线确认`;
         } else if (posInVa < -0.08) {
-          locScore = trend.last_closed_bull_confirm ? 19 : 9;
+          locScore = trend.last_closed_bull_confirm ? 19 : 8;
           locReason = trend.last_closed_bull_confirm
             ? `刺穿 VAL (${valStr}) 后已收阳线企稳，假跌破回归概率高`
             : `跌出 VAL (${valStr}) 下方尚未收出止跌确认K线`;
         } else if (posInVa <= 0.45) {
-          locScore = 16;
+          locScore = bullStabilized ? 16 : 12;
           locReason = `位于筹码核心 POC (${pocStr}) 下方折价带`;
         } else if (posInVa <= 0.72) {
           locScore = 10;
@@ -496,17 +521,23 @@ export class ResonanceDecisionEngine {
           locReason = `均线呈多头排列上行，逆势做空胜率偏低`;
         }
       } else {
-        // RANGE_CHOP 箱体震荡
+        // RANGE_CHOP 箱体震荡（要求滞涨受阻确认才给满高空分，杜绝强反弹途中触及 VAH 即盲目摸顶）
+        const bearRejected =
+          trend.last_closed_bear_confirm ||
+          flowData.sfp_signal === 'BEARISH_SFP_SWEEP' ||
+          price <= trend.ema20;
         if (posInVa >= 0.78 && posInVa <= 1.08) {
-          locScore = 22;
-          locReason = `箱体震荡触及上轨 VAH (${vahStr}) 密集阻力带`;
+          locScore = bearRejected ? 22 : 13;
+          locReason = bearRejected
+            ? `箱体震荡触及上轨 VAH (${vahStr}) 且出现受阻信号`
+            : `上攻箱体上轨 VAH (${vahStr}) 测试中，等待滞涨阴线确认`;
         } else if (posInVa > 1.08) {
-          locScore = trend.last_closed_bear_confirm ? 19 : 9;
+          locScore = trend.last_closed_bear_confirm ? 19 : 8;
           locReason = trend.last_closed_bear_confirm
             ? `刺穿 VAH (${vahStr}) 后收出受阻阴线，假突破回落概率高`
             : `突破 VAH (${vahStr}) 上方尚未出现受阻回落确认`;
         } else if (posInVa >= 0.55) {
-          locScore = 16;
+          locScore = bearRejected ? 16 : 12;
           locReason = `位于筹码核心 POC (${pocStr}) 上方溢价区`;
         } else if (posInVa >= 0.28) {
           locScore = 10;

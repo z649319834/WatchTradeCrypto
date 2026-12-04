@@ -81,34 +81,63 @@ export function analyzeTrendStructure(bars: KlineBar[], currentPrice: number): T
 
   const rsi14 = computeRsi14(closes, 14);
 
-  // 取最近已闭合的两根 K 线检验右侧止跌/滞涨 K 线形态（排除最后一根未收盘跳动 K 线）
+  // 取最近已闭合的 K 线检验【真正的回调止跌 / 冲高受阻】右侧反转形态（严禁把顶部加速阳线误判为看涨企稳、把底部恐慌阴线误判为看跌受阻）
   const closedBars =
     bars.length >= 4 && bars[bars.length - 1].is_closed === false ? bars.slice(0, -1) : bars;
-  const cLast = closedBars[closedBars.length - 1];
-  const cPrev = closedBars[Math.max(0, closedBars.length - 2)];
+  const cIdx = closedBars.length - 1;
+  const cLast = closedBars[cIdx];
+  const cPrev = closedBars[Math.max(0, cIdx - 1)];
+  const cBack3 = closedBars[Math.max(0, cIdx - 3)];
+
+  const recent10 = closedBars.slice(-10);
+  const hi10 = Math.max(...recent10.map((b) => b.high));
+  const lo10 = Math.min(...recent10.map((b) => b.low));
+  const span10 = Math.max(1e-9, hi10 - lo10);
+  const lowPosIn10 = (cLast.low - lo10) / span10;
+  const highPosIn10 = (cLast.high - lo10) / span10;
 
   const cRange = Math.max(1e-9, cLast.high - cLast.low);
   const cBody = Math.abs(cLast.close - cLast.open);
   const lowerWick = Math.min(cLast.open, cLast.close) - cLast.low;
   const upperWick = cLast.high - Math.max(cLast.open, cLast.close);
 
-  // 右侧看涨确认：长下影锤子线收阳/偏高，或阳线反包前一根高点/开盘价，且当前现价未跌破该闭合K线低点
-  const isHammerBull = lowerWick >= cRange * 0.48 && (cLast.close - cLast.low) / cRange >= 0.6;
+  // 右侧看涨企稳确认：必须处于近期回落低位区 (lowPosIn10 <= 0.38 且前序有回落)，出现长下影金针探底或“前阴后阳”真反包
+  const hadPullback = cPrev.close < cBack3.close || cLast.low <= lo10 * 1.001;
+  const isHammerBull =
+    hadPullback &&
+    lowPosIn10 <= 0.35 &&
+    lowerWick >= cRange * 0.48 &&
+    (cLast.close - cLast.low) / cRange >= 0.6;
   const isBullEngulf =
+    hadPullback &&
+    lowPosIn10 <= 0.4 &&
+    cPrev.close < cPrev.open &&
     cLast.close > cLast.open &&
-    cLast.close > Math.max(cPrev.open, cPrev.close) &&
+    cLast.close > cPrev.open &&
     cBody >= cRange * 0.45;
   const lastClosedBullConfirm =
-    (isHammerBull || isBullEngulf) && currentPrice >= cLast.low * 0.9995;
+    (isHammerBull || isBullEngulf) &&
+    currentPrice >= cLast.low * 0.9995 &&
+    rsi14 <= 58;
 
-  // 右侧看跌确认：长上影流星线收阴/偏低，或阴线反包跌破前一根低点/开盘价，且现价未突破该闭合K线高点
-  const isShootingBear = upperWick >= cRange * 0.48 && (cLast.high - cLast.close) / cRange >= 0.6;
+  // 右侧看跌受阻确认：必须处于近期反抽高位区 (highPosIn10 >= 0.62 且前序有上冲)，出现长上影流星线或“前阳后阴”真吞没
+  const hadBounce = cPrev.close > cBack3.close || cLast.high >= hi10 * 0.999;
+  const isShootingBear =
+    hadBounce &&
+    highPosIn10 >= 0.65 &&
+    upperWick >= cRange * 0.48 &&
+    (cLast.high - cLast.close) / cRange >= 0.6;
   const isBearEngulf =
+    hadBounce &&
+    highPosIn10 >= 0.6 &&
+    cPrev.close > cPrev.open &&
     cLast.close < cLast.open &&
-    cLast.close < Math.min(cPrev.open, cPrev.close) &&
+    cLast.close < cPrev.open &&
     cBody >= cRange * 0.45;
   const lastClosedBearConfirm =
-    (isShootingBear || isBearEngulf) && currentPrice <= cLast.high * 1.0005;
+    (isShootingBear || isBearEngulf) &&
+    currentPrice <= cLast.high * 1.0005 &&
+    rsi14 >= 42;
 
   const recent24 = closedBars.slice(-24);
   const recentSwingHigh = Math.max(...recent24.map((b) => b.high));

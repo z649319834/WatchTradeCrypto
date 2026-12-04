@@ -1,6 +1,6 @@
 symbols:
-- BTCUSDT
-- ETHUSDT
+  - BTCUSDT
+  - ETHUSDT
 server:
   host: 0.0.0.0
   port: 8000
@@ -10,9 +10,7 @@ storage:
   clean_interval_seconds: 3600
   batch_flush_interval_ms: 1000
 collector:
-  # 主数据源选择模式: auto (按 Binance -> OKX -> Bitget 探针自动选唯一主源) | binance | okx | bitget
-  preferred_exchange: auto
-  # 可选代理地址 (例如 http://127.0.0.1:7890)，留空则自动读取 HTTPS_PROXY / HTTP_PROXY 或直连
+  preferred_exchange: binance
   proxy_url: ""
   binance_futures_ws: wss://fstream.binance.com/stream
   binance_spot_ws: wss://stream.binance.com:9443/stream
@@ -31,7 +29,7 @@ collector:
   cluster_window_ms: 50
   oi_poll_interval_seconds: 25
   whale_poll_interval_seconds: 40
-  price_sanity_deviation_pct: 3.0
+  price_sanity_deviation_pct: 3
 large_trade_thresholds:
   default: 50000
   BTCUSDT: 150000
@@ -42,24 +40,24 @@ whale_tracker:
   min_position_usd: 250000
   min_delta_alert_usd: 100000
   tracked_addresses:
-  - address: '0xf5d81a135f756ca16544e53c20fc20643ec3ad53'
-    label: '链上九位数旗舰聪明钱 #1'
-    win_rate: 0.84
-  - address: '0x85ecf584f25db6f146718b86d493e33c5af72052'
-    label: 'Hyperliquid 顶级趋势巨鲸 #2'
-    win_rate: 0.82
-  - address: '0x399965e15d4e61ec3529cc98b7f7ebb93b733336'
-    label: '波段主力狙击巨鲸 #3'
-    win_rate: 0.79
-  - address: '0x7fdafde5cfb5465924316eced2d3715494c517d1'
-    label: '千万级多空趋势巨鲸 #4'
-    win_rate: 0.76
-  - address: '0x7839e2f2c375dd2935193f2736167514efff9916'
-    label: '高频动量突破主力 #5'
-    win_rate: 0.77
-  - address: '0x8af700ba841f30e0a3fcb0ee4c4a9d223e1efa05'
-    label: '机构量化多空对冲池 #6'
-    win_rate: 0.75
+    - address: "0xf5d81a135f756ca16544e53c20fc20643ec3ad53"
+      label: "链上九位数旗舰聪明钱 #1"
+      win_rate: 0.84
+    - address: "0x85ecf584f25db6f146718b86d493e33c5af72052"
+      label: "Hyperliquid 顶级趋势巨鲸 #2"
+      win_rate: 0.82
+    - address: "0x399965e15d4e61ec3529cc98b7f7ebb93b733336"
+      label: "波段主力狙击巨鲸 #3"
+      win_rate: 0.79
+    - address: "0x7fdafde5cfb5465924316eced2d3715494c517d1"
+      label: "千万级多空趋势巨鲸 #4"
+      win_rate: 0.76
+    - address: "0x7839e2f2c375dd2935193f2736167514efff9916"
+      label: "高频动量突破主力 #5"
+      win_rate: 0.77
+    - address: "0x8af700ba841f30e0a3fcb0ee4c4a9d223e1efa05"
+      label: "机构量化多空对冲池 #6"
+      win_rate: 0.75
 microstructure:
   depth_range_pct: 0.03
   wall_min_multiple: 3.5

@@ -7,6 +7,7 @@ import { TradeClusterer, type ClusteredRawPrint } from '../src/collector/tradeCl
 import { ResonanceDecisionEngine } from '../src/decision/resonanceEngine.js';
 import { SymbolOrderbookTracker } from '../src/microstructure/antiSpoofing.js';
 import { computeDualCvdAndAbsorption } from '../src/profiler/flowDivergence.js';
+import { computeChartSwingSignals } from '../src/profiler/klineSwingSignals.js';
 import { computeAdaptiveBinSize, snapToBin } from '../src/profiler/priceBinner.js';
 import { analyzeTrendStructure } from '../src/profiler/trendStructure.js';
 import { buildPositionProfile } from '../src/profiler/volumeProfile.js';
@@ -378,13 +379,167 @@ test('analyzeTrendStructure 与 ResonanceDecisionEngine 应拦截空头破位逆
     false
   );
 
-  // 空头破位 + 巨鲸 4:1 重仓做空 + 双市场净卖：绝不允许再给出荒谬的 LONG 抄底信号！
+  // 空头破位 + 巨鲸 4:1 重仓做空 + 双市场净卖：绝不允许给出逆势抄底 LONG，同时连续 40 根深度超卖瀑布下必须拦截地板追空（WAIT 等反抽）！
   assert.equal(verdict.direction, 'SHORT');
   assert.ok(
     verdict.short_score > verdict.long_score + 20,
     `expected short_score (${verdict.short_score}) >> long_score (${verdict.long_score})`
   );
-  assert.ok(verdict.grade === 'A' || verdict.grade === 'B');
+  assert.equal(verdict.grade, 'WAIT');
+});
+
+test('computeChartSwingSignals v4.0 应拦截逆大周期死猫跳假买点，仅在跨周期顺势回踩/挤压共振时触发且零擦除', () => {
+  const baseTs = 1700000000000;
+  const fBars: KlineBar[] = [];
+  const sBars: KlineBar[] = [];
+  const bearHtfBars: KlineBar[] = [];
+  const bullHtfBars: KlineBar[] = [];
+
+  // 0..34: 波浪上升建立健康多头趋势 (RSI ~56) -> 35..38: 正常回踩 EMA21 -> 39..55: 重新放量上攻 -> 56..89: 回落
+  let curPx = 59000;
+  for (let i = 0; i < 90; i++) {
+    const ts = baseTs + i * 300_000;
+    let open = curPx;
+    let close = curPx;
+    let high = curPx + 20;
+    let low = curPx - 20;
+    let buyRatio = 0.55;
+    let vol = 10_000_000;
+
+    if (i <= 34) {
+      const d = i % 2 === 1 ? -18 : 42;
+      close = open + d;
+      high = Math.max(open, close) + 25;
+      low = Math.min(open, close) - 25;
+      buyRatio = d > 0 ? 0.58 : 0.46;
+    } else if (i <= 38) {
+      close = open - 62;
+      high = open + 10;
+      low = close - 20;
+      buyRatio = 0.48;
+    } else if (i <= 55) {
+      const step = i - 39;
+      const d = step === 0 ? 75 : step % 2 === 1 ? -15 : 45;
+      close = open + d;
+      high = Math.max(open, close) + 12;
+      low = Math.min(open, close) - 10;
+      buyRatio = step <= 2 ? 0.65 : 0.56;
+      vol = step <= 2 ? 18_000_000 : 11_000_000;
+    } else {
+      close = open - 38;
+      high = open + 15;
+      low = close - 18;
+      buyRatio = 0.39;
+      vol = i <= 59 ? 17_000_000 : 10_000_000;
+    }
+    curPx = close;
+
+    const bar: KlineBar = {
+      symbol: 'BTCUSDT',
+      market_type: 'futures',
+      interval: '5m',
+      open_time: ts,
+      close_time: ts + 299_999,
+      open,
+      high,
+      low,
+      close,
+      volume: 160,
+      quote_volume: vol,
+      taker_buy_quote: vol * buyRatio,
+      is_closed: i < 89,
+    };
+    fBars.push(bar);
+    sBars.push({ ...bar, market_type: 'spot', quote_volume: vol * 0.35, taker_buy_quote: vol * 0.35 * buyRatio });
+  }
+
+  // 构造两组高周期 1h K 线：一组为健康波浪上升多头趋势 (RSI ~58 < 68)，一组为强空头瀑布主趋势
+  let upP = 58500;
+  let dnP = 63000;
+  for (let h = 0; h < 40; h++) {
+    const hTs = baseTs - (25 - h) * 3_600_000;
+    const stepUp = h % 2 === 1 ? -28 : 52;
+    const prevUp = upP;
+    upP += stepUp;
+    bullHtfBars.push({
+      symbol: 'BTCUSDT',
+      market_type: 'futures',
+      interval: '1h',
+      open_time: hTs,
+      close_time: hTs + 3_599_999,
+      open: prevUp,
+      high: Math.max(prevUp, upP) + 25,
+      low: Math.min(prevUp, upP) - 25,
+      close: upP,
+      volume: 800,
+      quote_volume: 48_000_000,
+      taker_buy_quote: 28_000_000,
+      is_closed: true,
+    });
+    const stepDn = h % 3 === 1 ? 30 : -75;
+    const prevDn = dnP;
+    dnP += stepDn;
+    bearHtfBars.push({
+      symbol: 'BTCUSDT',
+      market_type: 'futures',
+      interval: '1h',
+      open_time: hTs,
+      close_time: hTs + 3_599_999,
+      open: prevDn,
+      high: Math.max(prevDn, dnP) + 25,
+      low: Math.min(prevDn, dnP) - 25,
+      close: dnP,
+      volume: 800,
+      quote_volume: 48_000_000,
+      taker_buy_quote: 18_000_000,
+      is_closed: true,
+    });
+  }
+
+  const profile = buildPositionProfile([], 60200, [], 30);
+
+  // 1. 当高周期为多头主趋势时，应在回踩企稳处正常识别 LONG 信号
+  const alignedSignals = computeChartSwingSignals('BTCUSDT', fBars, sBars, profile, {
+    elderHtfBars: bullHtfBars,
+    macroHtfBars: bullHtfBars,
+  });
+  const alignedLongs = alignedSignals.filter((s) => s.direction === 'LONG');
+  assert.ok(alignedLongs.length >= 1, '高周期多头同向回踩企稳时应触发 LONG 信号');
+
+  // 2. 当高周期处于强空头瀑布 (bearHtfBars) 时，必须 100% 拦截小周期逆大势死猫跳 LONG 买单！
+  const counterSignals = computeChartSwingSignals('BTCUSDT', fBars, sBars, profile, {
+    elderHtfBars: bearHtfBars,
+    macroHtfBars: bearHtfBars,
+  });
+  const counterLongs = counterSignals.filter((s) => s.direction === 'LONG');
+  assert.equal(counterLongs.length, 0, '高周期强空头控盘下必须严格拦截小周期逆势买单');
+
+  // 3. 逐根前推验证 100% 零未来函数与零事后擦除
+  const seenIds = new Map<string, number>();
+  for (let len = 35; len <= fBars.length; len++) {
+    const stepSigs = computeChartSwingSignals(
+      'BTCUSDT',
+      fBars.slice(0, len),
+      sBars.slice(0, len),
+      profile,
+      { elderHtfBars: bullHtfBars, macroHtfBars: bullHtfBars }
+    );
+    for (const s of stepSigs) {
+      if (!seenIds.has(s.id)) {
+        seenIds.set(s.id, s.trigger_price);
+      } else {
+        assert.equal(s.trigger_price, seenIds.get(s.id));
+      }
+    }
+    if (seenIds.size <= 10) {
+      for (const prevId of seenIds.keys()) {
+        assert.ok(
+          stepSigs.some((x) => x.id === prevId),
+          `历史信号 ${prevId} 在 len=${len} 时绝不允许被擦除或瞬移`
+        );
+      }
+    }
+  }
 });
 
 test('FaultGuard.isTransientRecoverableError 应准确区分瞬态网络抖动与致命程序错误', () => {

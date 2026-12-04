@@ -12,6 +12,7 @@ import { resonanceEngine } from '../decision/resonanceEngine.js';
 import { algoFootprintRegistry } from '../microstructure/algoFootprint.js';
 import { orderbookRegistry } from '../microstructure/antiSpoofing.js';
 import { computeDualCvdAndAbsorption } from '../profiler/flowDivergence.js';
+import { computeChartSwingSignals } from '../profiler/klineSwingSignals.js';
 import { analyzeTrendStructure } from '../profiler/trendStructure.js';
 import { buildPositionProfile } from '../profiler/volumeProfile.js';
 import { dbManager } from '../storage/dbManager.js';
@@ -353,15 +354,37 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         : '5m';
 
     const klineInterval: KlineInterval = chartMode === 'time' ? '1m' : chartMode;
-    const limitByInterval: Record<KlineInterval, number> = {
+    const displayLimitByInterval: Record<KlineInterval, number> = {
       '1m': 240,
       '5m': 210,
       '15m': 180,
       '1h': 168,
-      '4h': 160,
-      '1d': 120,
+      '4h': 180,
+      '1d': 200,
     };
-    const kLimit = limitByInterval[klineInterval];
+    const elderHtfMap: Record<KlineInterval, KlineInterval> = {
+      '1m': '5m',
+      '5m': '15m',
+      '15m': '1h',
+      '1h': '4h',
+      '4h': '1d',
+      '1d': '1d',
+    };
+    const macroHtfMap: Record<KlineInterval, KlineInterval> = {
+      '1m': '15m',
+      '5m': '1h',
+      '15m': '4h',
+      '1h': '4h',
+      '4h': '1d',
+      '1d': '1d',
+    };
+
+    const displayLimit = displayLimitByInterval[klineInterval];
+    // 多拉取前序预热 K 线供 EMA55 / TTM Squeeze / WaveTrend 充分收敛，展示层截取 displayLimit
+    const fetchLimit = Math.min(360, displayLimit + 80);
+    const elderInterval = elderHtfMap[klineInterval];
+    const macroInterval = macroHtfMap[klineInterval];
+
     const targetBins = Math.min(90, Math.max(20, Number(request.query.target_bins || 48)));
     const rawCustomBin = Number(request.query.bin_size || 0);
     const customBinSize =
@@ -371,13 +394,43 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     const liveOraclePx = priceOracle.getPrice(sym);
     const activeEx = collectorService.getExchangeForSymbol(sym);
 
-    const { futuresBars: fKlines, spotBars: sKlines } = await klineManager.getFreshKlines({
-      symbol: sym,
-      interval: klineInterval,
-      limit: kLimit,
-      preferredExchange: activeEx,
-      livePrice: liveOraclePx,
-    });
+    const [mainPack, elderPack, macroPack] = await Promise.all([
+      klineManager.getFreshKlines({
+        symbol: sym,
+        interval: klineInterval,
+        limit: fetchLimit,
+        preferredExchange: activeEx,
+        livePrice: liveOraclePx,
+      }),
+      elderInterval === klineInterval
+        ? Promise.resolve(null)
+        : klineManager.getFreshKlines({
+            symbol: sym,
+            interval: elderInterval,
+            limit: 120,
+            preferredExchange: activeEx,
+            livePrice: liveOraclePx,
+          }),
+      macroInterval === klineInterval || macroInterval === elderInterval
+        ? Promise.resolve(null)
+        : klineManager.getFreshKlines({
+            symbol: sym,
+            interval: macroInterval,
+            limit: 120,
+            preferredExchange: activeEx,
+            livePrice: liveOraclePx,
+          }),
+    ]);
+
+    const fullFKlines = mainPack.futuresBars;
+    const fullSKlines = mainPack.spotBars;
+    const fKlines = fullFKlines.slice(-displayLimit);
+    const sKlines = fullSKlines.slice(-displayLimit);
+    const elderHtfBars = elderPack?.futuresBars ?? fullFKlines;
+    const macroHtfBars =
+      macroInterval === elderInterval
+        ? elderHtfBars
+        : (macroPack?.futuresBars ?? fullFKlines);
 
     const curPrice =
       liveOraclePx || (fKlines.length ? Number(fKlines[fKlines.length - 1].close) : 0);
@@ -400,7 +453,13 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     );
     const dualCvd = computeDualCvdAndAbsorption(fKlines, sKlines);
     const whales = marketRepo.getWhalePositions(sym);
-    const signals = marketRepo.getSignals({ symbol: sym, horizon, limit: 30 });
+    const signals =
+      chartMode === 'time'
+        ? []
+        : computeChartSwingSignals(sym, fullFKlines, fullSKlines, profile, {
+            elderHtfBars,
+            macroHtfBars,
+          });
     const oiSeries = marketRepo.getOiSeries(sym, 80);
 
     let whaleLongUsd = 0;
@@ -520,10 +579,20 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     const scope = String(request.query.scope || 'ALL').toUpperCase();
     const nowMs = Date.now();
 
-    const f1h = marketRepo.getKlines(sym, '1h', 'futures', 168);
-    const s1h = marketRepo.getKlines(sym, '1h', 'spot', 168);
-    const f5m = marketRepo.getKlines(sym, '5m', 'futures', 180);
-    const s5m = marketRepo.getKlines(sym, '5m', 'spot', 180);
+    const { futuresBars: f1h, spotBars: s1h } = await klineManager.getFreshKlines({
+      symbol: sym,
+      interval: '1h',
+      limit: 180,
+      preferredExchange: collectorService.getExchangeForSymbol(sym),
+      livePrice: priceOracle.getPrice(sym),
+    });
+    const { futuresBars: f5m, spotBars: s5m } = await klineManager.getFreshKlines({
+      symbol: sym,
+      interval: '5m',
+      limit: 200,
+      preferredExchange: collectorService.getExchangeForSymbol(sym),
+      livePrice: priceOracle.getPrice(sym),
+    });
 
     const curPrice =
       priceOracle.getPrice(sym) ||
